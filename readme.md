@@ -239,7 +239,8 @@ when they're needed:
   Its Claude theme doesn't count. A sandbox built before vibe kept track (of any of these) is out
   of date. vibe keeps the parts of that as well as their fingerprint, so it says what changed: a library
   step added, changed or removed (by its description), an environment variable, a published port, a folder
-  now given. A sandbox built by a vibe from before the parts were kept can't say, and says that instead.
+  now given. A sandbox built by a vibe from before the parts were kept can't say, and says that instead;
+  one that is up to date has its parts recorded when its session starts, so its next change can be named.
   Rebuilding carries across
   what vibe knows of (agent memories, theme, GitHub token, timezone, the conversation), but
   anything you installed by hand, or kept outside the workspace, goes with the old sandbox.

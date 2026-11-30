@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"vibe/internal/cliargs"
 	"vibe/internal/layout"
 	"vibe/internal/state"
 )
@@ -105,5 +106,26 @@ func TestASandboxBuiltBeforeItsPartsWereRecordedSaysTheChangeCantBeNamed(t *test
 	why, err := sandboxOutOfDate(lay, inst)
 	if err != nil || !strings.Contains(why, "older vibe") {
 		t.Fatalf("want it to say an older vibe built it, so the change can't be named, got %q, %v", why, err)
+	}
+}
+
+// A sandbox up to date was built from what it would be built from now, so a session start records those parts for it, rebuilding
+// nothing: its next change can then be named.
+func TestAnUpToDateSandboxFromBeforePartsGainsThemWhenItsSessionStarts(t *testing.T) {
+	lay := updateLayout(t)
+	inst := sandboxFor(t, lay, true)
+	if len(inst.KitParts) != 0 {
+		t.Fatal("want a sandbox recorded without its parts, as an older vibe recorded them")
+	}
+	rebuilds, _ := standIns(t, 0)
+	if err := autoUpdate(lay, cliargs.Args{}, "box", inst.Target); err != nil {
+		t.Fatal(err)
+	}
+	if *rebuilds != 0 {
+		t.Fatalf("want nothing rebuilt, got %d", *rebuilds)
+	}
+	got, _, err := state.Load(lay.Home, "box")
+	if err != nil || len(got.KitParts) == 0 || got.KitHash != inst.KitHash {
+		t.Fatalf("want its parts recorded and its fingerprint as it was, got %d parts, %v", len(got.KitParts), err)
 	}
 }

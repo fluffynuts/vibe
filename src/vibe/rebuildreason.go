@@ -34,6 +34,23 @@ func recordBuild(lay layout.Layout, inst *state.Instance) error {
 	return nil
 }
 
+// recordPartsOfCurrent records the parts of a sandbox that is up to date but was recorded without them (by an older vibe): it was
+// built from what it would be built from now, so those are its parts, and its next change can be named without a rebuild first.
+// A failure is said and changes nothing: the sandbox is as up to date as it was.
+func recordPartsOfCurrent(lay layout.Layout, inst state.Instance) {
+	if len(inst.KitParts) > 0 {
+		return
+	}
+	parts, err := kitParts(lay, inst)
+	if err == nil {
+		inst.KitParts = parts
+		err = state.Save(lay.Home, inst)
+	}
+	if err != nil {
+		note("WARNING: couldn't record what sandbox '%s' is made of, so its next change can't be named: %s", inst.Name, err)
+	}
+}
+
 // kitParts are the parts of what kitFingerprint fingerprints, a line each: "<what>: <which>|<digest>". Two lines with the same
 // what and which are the same part; a differing digest is a change to it.
 func kitParts(lay layout.Layout, inst state.Instance) ([]string, error) {

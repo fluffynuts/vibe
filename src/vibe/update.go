@@ -263,6 +263,7 @@ func autoUpdate(lay layout.Layout, args cliargs.Args, name, target string) error
 		return nil
 	}
 	if why == "" {
+		recordPartsOfCurrent(lay, inst)
 		return nil
 	}
 	note("sandbox '%s' is out of date: %s", name, why)
