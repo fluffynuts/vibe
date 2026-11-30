@@ -976,6 +976,8 @@ What needs you ("no output for at least N minutes", a stop that hasn't taken eff
 longer true or you close it, with a steady amber dot. Clicking the button shows the list at any time (or that there is
 nothing); it then stays open until you close it (the button again, its ✕, or Escape). While background work runs, the
 balloon has a **Stop it** (or **Stop them all**) button: between the agent's answers it is the way to stop that work.
+Each task is listed by the label the agent gave it as it started it ("Wait for PR #43's CI to finish"), with the command
+itself in a row beneath, closed until you open it; a task the agent gave no label is listed by its command, as before.
 Anything that changed while you were on another tab, or in another window, pops up when you come back.
 
 ### CPU and memory bars

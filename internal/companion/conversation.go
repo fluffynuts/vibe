@@ -147,6 +147,13 @@ type conversation struct {
 	// tasks is what the agent has running in the background, as it last
 	// said (background_tasks_changed).
 	tasks []BackgroundTask
+	// labels are what the agent said of each task as it started it, by task_id; toolCommands, the commands of its recent tool
+	// calls, by the call's id, for the task one starts. Each is bounded by maxRemembered, oldest first out (labelOrder,
+	// commandOrder).
+	labels       map[string]taskLabel
+	labelOrder   []string
+	toolCommands map[string]string
+	commandOrder []string
 	// idle ends an agent that has had nothing to do for idleFor (or
 	// idleAfter, when tests set it).
 	idle      *time.Timer
@@ -182,18 +189,35 @@ type conversation struct {
 }
 
 // BackgroundTask is one thing the agent has running in the background, as
-// it says in its background_tasks_changed lines.
+// it says in its background_tasks_changed lines (for a command, its
+// description is the command itself), with the label the agent gave it when
+// it started it (task_started) and the command, from the tool call that
+// started it: "" when the agent said neither.
 type BackgroundTask struct {
 	ID          string `json:"task_id"`
 	Type        string `json:"task_type,omitempty"`
 	Description string `json:"description,omitempty"`
+	Label       string `json:"label,omitempty"`
+	Command     string `json:"command,omitempty"`
 }
 
-// taskNames names tasks for a sentence: by what the agent said each is, quoted, or by its id.
+// taskLabel is what the agent said of a task as it started it.
+type taskLabel struct {
+	label, command string
+}
+
+// maxRemembered bounds the labels and the tool calls' commands kept for pairing: tasks are few, and a task's label comes within
+// a line or two of the call that started it.
+const maxRemembered = 200
+
+// taskNames names tasks for a sentence: by the label the agent gave each, or what its list says each is, quoted, or by its id.
 func taskNames(tasks []BackgroundTask) string {
 	names := make([]string, 0, len(tasks))
 	for _, t := range tasks {
-		name := t.Description
+		name := t.Label
+		if name == "" {
+			name = t.Description
+		}
 		if name == "" {
 			name = t.ID
 		}
@@ -694,6 +718,9 @@ func (c *conversation) line(raw []byte) string {
 		Mode          string           `json:"permissionMode"`
 		ToolName      string           `json:"tool_name"`
 		Message       string           `json:"message"`
+		TaskID        string           `json:"task_id"`
+		ToolUseID     string           `json:"tool_use_id"`
+		Description   string           `json:"description"`
 	}
 	json.Unmarshal(raw, &head)
 	c.mu.Lock()
@@ -711,7 +738,7 @@ func (c *conversation) line(raw []byte) string {
 		// setting vibe changed: nothing for the page.
 		return head.Type
 	case head.Type == "system" && head.Subtype == "background_tasks_changed":
-		c.tasks = head.Tasks
+		c.tasks = c.labelled(head.Tasks)
 		c.armIdle()
 		// Kept, so that a vibe that dies with work running has it said by the next.
 		c.save()
@@ -725,6 +752,14 @@ func (c *conversation) line(raw []byte) string {
 		c.events[len(c.events)-1].Suggest = c.modeToSuggest()
 		c.heard = c.clock()
 		return head.Type
+	}
+	if head.Type == "assistant" {
+		c.rememberCommands(raw)
+	}
+	if head.Type == "system" && head.Subtype == "task_started" && head.TaskID != "" {
+		c.rememberLabel(head.TaskID, taskLabel{label: head.Description, command: c.toolCommands[head.ToolUseID]})
+		// The list may have come first: what it holds is labelled now.
+		c.tasks = c.labelled(c.tasks)
 	}
 	if head.Type == "system" && head.Subtype == "init" {
 		if head.Model != "" {
@@ -766,6 +801,66 @@ func (c *conversation) line(raw []byte) string {
 		c.save()
 	}
 	return head.Type
+}
+
+// rememberCommands keeps the commands of the tool calls in the agent's message raw, for a task one of them starts. mu is held.
+func (c *conversation) rememberCommands(raw []byte) {
+	var said struct {
+		Message struct {
+			Content []struct {
+				Type  string `json:"type"`
+				ID    string `json:"id"`
+				Input struct {
+					Command string `json:"command"`
+				} `json:"input"`
+			} `json:"content"`
+		} `json:"message"`
+	}
+	if json.Unmarshal(raw, &said) != nil {
+		return
+	}
+	for _, block := range said.Message.Content {
+		if block.Type != "tool_use" || block.ID == "" || block.Input.Command == "" {
+			continue
+		}
+		if c.toolCommands == nil {
+			c.toolCommands = map[string]string{}
+		}
+		c.toolCommands[block.ID] = block.Input.Command
+		c.commandOrder = append(c.commandOrder, block.ID)
+		if len(c.commandOrder) > maxRemembered {
+			delete(c.toolCommands, c.commandOrder[0])
+			c.commandOrder = c.commandOrder[1:]
+		}
+	}
+}
+
+// rememberLabel keeps what the agent said of task id as it started it. mu is held.
+func (c *conversation) rememberLabel(id string, l taskLabel) {
+	if c.labels == nil {
+		c.labels = map[string]taskLabel{}
+	}
+	if _, known := c.labels[id]; !known {
+		c.labelOrder = append(c.labelOrder, id)
+	}
+	c.labels[id] = l
+	if len(c.labelOrder) > maxRemembered {
+		delete(c.labels, c.labelOrder[0])
+		c.labelOrder = c.labelOrder[1:]
+	}
+}
+
+// labelled is tasks with the labels and commands the agent gave them as it started them; a task it said nothing of is as it
+// was. mu is held.
+func (c *conversation) labelled(tasks []BackgroundTask) []BackgroundTask {
+	out := make([]BackgroundTask, len(tasks))
+	for i, t := range tasks {
+		if l, ok := c.labels[t.ID]; ok {
+			t.Label, t.Command = l.label, l.command
+		}
+		out[i] = t
+	}
+	return out
 }
 
 // lifecycle is what the agent says of the prompt it names id: queued (it has

@@ -371,3 +371,41 @@ test('the balloon says nothing but what it means: no "null" or "undefined" where
     assert.doesNotMatch(said(p), /null|undefined/, 'offering to force it')
   } finally { p.close() }
 })
+
+const ciWatch = { task_id: 'b9sp71i13', type: 'local_bash', description: 'until gh run list --branch x | grep -q done; do sleep 20; done',
+  label: "Wait for PR #43's CI to finish", command: 'until gh run list --branch x | grep -q done; do sleep 20; done' }
+
+test("a background task is listed by the agent's own label, its command in a collapsed row beneath", async () => {
+  const p = await convoPage({ running: false })
+  try {
+    await poll(p, { running: false, background: true, tasks: [ciWatch] })
+    const item = balloon(p).querySelector('li')
+    assert.match(item.textContent, /^Wait for PR #43's CI to finish/)
+    const more = item.querySelector('details')
+    assert.ok(more, 'no row for the command')
+    assert.equal(more.open, false, 'the command shows from the start')
+    assert.equal(more.querySelector('summary').textContent, 'the command')
+    assert.equal(more.querySelector('pre').textContent, ciWatch.command)
+  } finally { p.close() }
+})
+
+test('a background task the agent gave no label is listed as it says it, with nothing to open', async () => {
+  const p = await convoPage({ running: false })
+  try {
+    await poll(p, { running: false, background: true, tasks: [npmTest] })
+    const item = balloon(p).querySelector('li')
+    assert.equal(item.textContent, 'npm test')
+    assert.equal(item.querySelector('details'), null)
+  } finally { p.close() }
+})
+
+test('the command row stays open across polls once opened', async () => {
+  const p = await convoPage({ running: false })
+  try {
+    await poll(p, { running: false, background: true, tasks: [ciWatch] })
+    const more = () => balloon(p).querySelector('li details')
+    more().open = true
+    await poll(p, { running: false, background: true, tasks: [ciWatch] })
+    assert.equal(more().open, true, 'a poll that brought nothing new closed it')
+  } finally { p.close() }
+})

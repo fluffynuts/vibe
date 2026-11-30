@@ -1455,3 +1455,66 @@ func TestAVibeThatDiedWithBackgroundWorkHasItSaidByTheNext(t *testing.T) {
 		t.Errorf("notes = %q, want one naming the work left running, and that it is ended when the agent next starts", got)
 	}
 }
+
+// A background task is said by the label the agent gave it (task_started), with the command it runs from the tool call that
+// started it, in whichever order the agent's lines come.
+func TestABackgroundTaskCarriesTheAgentsLabelAndItsCommand(t *testing.T) {
+	for _, order := range []string{"started first", "listed first"} {
+		c := &conversation{}
+		agent, _ := (&fakeAgent{}).start(context.Background(), "", func([]byte) {})
+		c.agent = agent
+		c.line([]byte(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"gh pr checks 43 --watch","description":"Wait for PR #43's CI to finish","run_in_background":true}}]}}`))
+		started := []byte(`{"type":"system","subtype":"task_started","task_id":"b9sp71i13","tool_use_id":"toolu_1","description":"Wait for PR #43's CI to finish","is_backgrounded":true,"task_type":"local_bash"}`)
+		listed := []byte(`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b9sp71i13","task_type":"local_bash","description":"gh pr checks 43 --watch"}]}`)
+		if order == "started first" {
+			c.line(started)
+			c.line(listed)
+		} else {
+			c.line(listed)
+			c.line(started)
+		}
+		got := c.backgroundTasks()
+		if len(got) != 1 || got[0].Label != "Wait for PR #43's CI to finish" || got[0].Command != "gh pr checks 43 --watch" {
+			t.Errorf("%s: want the label and the command, got %+v", order, got)
+		}
+		agent.Kill()
+	}
+}
+
+func TestABackgroundTaskWithNoLabelIsSaidAsTheAgentListsIt(t *testing.T) {
+	c := &conversation{}
+	agent, _ := (&fakeAgent{}).start(context.Background(), "", func([]byte) {})
+	defer agent.Kill()
+	c.agent = agent
+	c.line([]byte(`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"t1","description":"npm test"}]}`))
+	if got := c.backgroundTasks(); len(got) != 1 || got[0].Label != "" || got[0].Description != "npm test" {
+		t.Errorf("want it as listed, with no label, got %+v", got)
+	}
+}
+
+func TestTheLabelsAndCommandsKeptForPairingStayBounded(t *testing.T) {
+	c := &conversation{}
+	for i := 0; i < maxRemembered+50; i++ {
+		id := fmt.Sprint(i)
+		c.line([]byte(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_` + id + `","name":"Bash","input":{"command":"echo ` + id + `"}}]}}`))
+		c.line([]byte(`{"type":"system","subtype":"task_started","task_id":"t` + id + `","tool_use_id":"toolu_` + id + `","description":"step ` + id + `"}`))
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.labels) != maxRemembered || len(c.toolCommands) != maxRemembered {
+		t.Fatalf("want %d of each kept, got %d labels and %d commands", maxRemembered, len(c.labels), len(c.toolCommands))
+	}
+	if _, kept := c.labels["t0"]; kept {
+		t.Fatal("want the oldest let go")
+	}
+	if l := c.labels[fmt.Sprint("t", maxRemembered+49)]; l.label != fmt.Sprint("step ", maxRemembered+49) || l.command != fmt.Sprint("echo ", maxRemembered+49) {
+		t.Fatalf("want the newest kept whole, got %+v", l)
+	}
+}
+
+func TestTasksAreNamedByTheirLabelsWhereTheAgentGaveOne(t *testing.T) {
+	got := taskNames([]BackgroundTask{{ID: "b1", Label: "Wait for CI", Description: "gh pr checks --watch"}, {ID: "b2", Description: "npm test"}, {ID: "b3"}})
+	if want := `"Wait for CI", "npm test", "b3"`; got != want {
+		t.Fatalf("want %s, got %s", want, got)
+	}
+}

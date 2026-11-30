@@ -7954,7 +7954,9 @@
         text: 'The agent is compacting its context (summarising the conversation so far to make room). This can take a few minutes; it answers once it is done.' })
     }
     if (!running && background) {
-      convo.tasks.forEach((t, i) => items.push({ key: 'task:' + ((t && t.task_id) || i), task: true, text: (t && t.description) || 'something' }))
+      // By the agent's own label when it gave one, its command (which the agent's list calls the task) to open beneath.
+      convo.tasks.forEach((t, i) => items.push({ key: 'task:' + ((t && t.task_id) || i), task: true,
+        text: (t && (t.label || t.description)) || 'something', command: t && t.label ? (t.command || t.description || '') : '' }))
       if (!convo.tasks.length) items.push({ key: 'task:?', task: true, text: 'something' })
     }
     setStatusItems(items)
@@ -8070,7 +8072,7 @@
     const warns = items.filter((i) => i.warn)
     const tasks = items.filter((i) => i.task)
     const others = items.filter((i) => !i.warn && !i.task)
-    const says = JSON.stringify([items.map((i) => [i.key, i.text]), statusView.stoppingTasks, statusView.stopStuck])
+    const says = JSON.stringify([items.map((i) => [i.key, i.text, i.command || ""]), statusView.stoppingTasks, statusView.stopStuck])
     if (says !== statusView.drawn) {
       statusView.drawn = says
       drawStatusWords(warns, tasks, others)
@@ -8100,7 +8102,9 @@
     if (tasks.length) {
       const count = tasks.length === 1 ? 'something' : tasks.length + ' things'
       list.push(el('p', { text: 'The agent has answered, and has ' + count + ' running in the background:' }),
-        el('ul', {}, ...tasks.map((i) => el('li', { text: i.text }))),
+        el('ul', {}, ...tasks.map((i) => el('li', {}, i.text, i.command
+          ? el('details', { class: 'tool-result task-command' }, el('summary', { text: 'the command' }), el('pre', { text: i.command }))
+          : null))),
         el('p', { class: 'muted', text: 'You can send a prompt meanwhile: the work carries on.' }),
         statusView.stopStuck ? el('p', { class: 'warn-text', text: 'It has not stopped. Force stop ends the agent, and everything it started.' }) : null,
         el('p', {}, statusView.stopStuck
@@ -8155,7 +8159,7 @@
   // whether to stop that too: a stop interrupts the turn and leaves background work alone. Nothing is said when there is none.
   function offerToStopTasks(tasks) {
     if (!tasks.length) return
-    const named = tasks.map((t) => t && t.description).filter(Boolean)
+    const named = tasks.map((t) => t && (t.label || t.description)).filter(Boolean)
     const words = 'Stopped. The agent still has ' + (tasks.length === 1 ? 'a task' : tasks.length + ' tasks') + ' running in the background' +
       (named.length ? ': ' + named.map((d) => '"' + d + '"').join(', ') : '') + '. '
     const row = el('div', { class: 'msg meta tasks-offer' })
