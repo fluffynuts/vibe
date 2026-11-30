@@ -1502,6 +1502,10 @@ The other base features, which every guided profile has too:
 - **`copyable-blocks`** tells the agent to put text you will paste elsewhere (a pull request description, a commit message) in one fenced block with nothing else inside it, tagged `markdown` when it is Markdown, so the page's copy button takes just that text, and the page shows it formatted. Its remarks go outside the block. It is only an instruction, so an agent may not follow it; a sandbox composed before it needs `vibe -C` to have it.
 - **`timezone`** installs `tzdata`, which the image lacks, so the sandbox can be set to your timezone at every session
   start (a project whose tests expect a timezone gets it).
+- **`git-pager`** gives git a pager the sandbox has: Debian's git pages through `pager`, which the image hasn't, so `git diff`
+  and `git log` in the sandbox's terminal failed ("cannot run pager"). It sets the system's `core.pager` to `less` (or `cat`
+  without it), leaving a pager already set, a `pager` that is there, and your own `~/.gitconfig` alone. A sandbox composed
+  before it needs `vibe -C` to have it.
 - **`review`** is the tooling behind the Review tab: the `vibe-review` command and its skill.
 
 The profile that comes out is an ordinary profile directory: edit it afterwards like any other.

@@ -1,0 +1,16 @@
+#!/bin/sh
+# vibe: description: Give git a pager the sandbox has, so git diff and git log work in its terminal (non-fatal)
+# vibe: user: 0
+#
+# Debian's git pages through `pager`, which the image hasn't: git diff in the sandbox's terminal failed ("cannot run pager").
+# The system's setting is the one made (/etc/gitconfig), so the user's own ~/.gitconfig still wins; a pager already set for
+# the system, or a `pager` that is there, is left alone. The agent isn't affected: it runs git with no terminal, so no pager.
+LOG="${GIT_PAGER_LOG:-/tmp/sbx-setup.log}"
+command -v git >/dev/null 2>&1 || exit 0
+command -v pager >/dev/null 2>&1 && exit 0
+[ -n "$(git config --system --get core.pager 2>/dev/null)" ] && exit 0
+use=cat
+command -v less >/dev/null 2>&1 && use=less
+echo "--- setting git's pager to $use $(date -Is)" >>"$LOG"
+sudo git config --system core.pager "$use" >>"$LOG" 2>&1 || echo "WARN: couldn't set git's pager: git diff in a terminal will fail" >>"$LOG"
+true
