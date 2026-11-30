@@ -1512,6 +1512,11 @@ The other base features, which every guided profile has too:
   and `git log` in the sandbox's terminal failed ("cannot run pager"). It sets the system's `core.pager` to `less` (or `cat`
   without it), leaving a pager already set, a `pager` that is there, and your own `~/.gitconfig` alone. A sandbox composed
   before it needs `vibe -C` to have it.
+- **`apt-tools`** lets the agent install a tool it needs from apt, and use it, without stopping to ask; only from the apt
+  repositories the image already has, as npm, PyPI and the like have carried malicious packages (tell it in a profile's
+  `agent-instructions.md` when it may use those). It tells you what it installed, since a rebuild loses it: a tool needed
+  again and again belongs in the profile. It is only an instruction, so an agent may not follow it; a sandbox composed before it
+  needs `vibe -C` to have it.
 - **`review`** is the tooling behind the Review tab: the `vibe-review` command and its skill.
 
 The profile that comes out is an ordinary profile directory: edit it afterwards like any other.

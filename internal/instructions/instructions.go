@@ -152,6 +152,28 @@ func WithBackgroundWorkRule(merged, kit string) string {
 	return rule + "\n" + merged
 }
 
+// AptToolsHeading is the heading, in the kits' instructions, of what the apt-tools feature tells an agent about installing tools.
+const AptToolsHeading = "Installing tools from apt"
+
+// WithAptToolsRule is merged with, ahead of it, the short form of what the apt-tools feature tells an agent: a tool it needs, from
+// apt, it installs without stopping to ask. Up front, for the reason the copyable-blocks rule is (an agent about to ask for a
+// tool doesn't think a kit relevant), and only for a kit that carries the feature.
+func WithAptToolsRule(merged, kit string) string {
+	if !strings.Contains(kit, AptToolsHeading) {
+		return merged
+	}
+	const heading = "Installing tools from apt (from vibe)"
+	rule := heading + "\n" + strings.Repeat("-", len(heading)) + "\n\n" +
+		"When you need a tool and apt has it, install it (`sudo apt-get update && sudo apt-get install -y <package>`) and use it, without stopping to ask. " +
+		"Only from the apt repositories already configured: no new repositories or keys, and no other installers (curl | sh, npm, pip, cargo, go install) unless the user has said you may. " +
+		"Tell the user what you installed: it is gone when the sandbox is rebuilt. " +
+		"More is in the section \"" + AptToolsHeading + "\" of your kit instructions.\n"
+	if merged == "" {
+		return rule
+	}
+	return rule + "\n" + merged
+}
+
 // ReviewsHeading is the heading, in the kits' instructions, of the reviews feature, whose Review tab numbers its comments #1, #2.
 const ReviewsHeading = "## Reviews"
 
