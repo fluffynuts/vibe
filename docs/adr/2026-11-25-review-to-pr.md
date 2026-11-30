@@ -23,6 +23,10 @@ scrolled past them.
   the box's hint says so. Going on, by either, says when there's no other unresolved comment, rather than landing on a resolved one.
 - **Resolve and Dismiss go on too**, with "go on after reply" ticked, to the next unresolved comment: the thread they leave is one the
   arrows pass over (the user, trying it). Unticked, the page stays; Reopen always stays, as a thread is reopened to work on.
+- **Going on passes over what the user has answered** (2026-11-30): it goes to the next thread waiting on them (open, the agent having
+  the last word, as the comments pane's "waiting on you"), not merely the next open one. The user goes through the files' comments
+  first, answering each, then resolves the whole review's; going on took them back to the first file's, which waits on the agent.
+  With none left, it says "Nothing else is waiting on you: the rest wait on the agent." The arrows still go to every open thread.
 - Tests that stepped through threads used a fixture with one resolved: they now step through an all-open copy (they are of how the
   arrows step), and the count's wording is "unresolved comments".
 
