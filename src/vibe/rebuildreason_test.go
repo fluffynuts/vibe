@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"vibe/internal/cliargs"
 	"vibe/internal/layout"
+	"vibe/internal/sbxtest"
 	"vibe/internal/state"
 )
 
@@ -127,5 +129,31 @@ func TestAnUpToDateSandboxFromBeforePartsGainsThemWhenItsSessionStarts(t *testin
 	got, _, err := state.Load(lay.Home, "box")
 	if err != nil || len(got.KitParts) == 0 || got.KitHash != inst.KitHash {
 		t.Fatalf("want its parts recorded and its fingerprint as it was, got %d parts, %v", len(got.KitParts), err)
+	}
+}
+
+// What a sandbox's record says it was built from is what it was built from: a profile changed while sbx builds it (minutes,
+// for a big kit) isn't taken as built in, or the sandbox would be taken as up to date with a change it hasn't.
+func TestAProfileChangedWhileTheSandboxBuildsIsNotRecordedAsBuiltIn(t *testing.T) {
+	lay := updateLayout(t)
+	inst := sandboxRecord(t, lay, "box", "p").inst
+	settings := lay.HomePath("profiles", "p", "settings.yaml")
+	dir := sbxtest.OnPath(t, "echo \"$*\" >>\"$(dirname \"$0\")/calls\"\n"+
+		"[ \"$1\" = create ] && printf 'env:\\n  LATE_EDIT: \"1\"\\n' >>"+shellQuote(settings)+"\n"+
+		"[ \"$1\" = ls ] && [ \"$2\" = --quiet ] && { printf 'box running\\n' | cut -d' ' -f1; exit 0; }\n"+
+		sbxLsJSON("box running\\n")+"exit 0\n")
+	if err := rebuildSandbox(context.Background(), lay, cliargs.Args{Force: true}, "box", inst.Target, true, false); err != nil {
+		t.Fatal(err)
+	}
+	if calls, _ := os.ReadFile(filepath.Join(dir, "calls")); !strings.Contains(string(calls), "create") {
+		t.Fatalf("sbx wasn't asked to create the sandbox: %s", calls)
+	}
+	after, _, err := state.Load(lay.Home, "box")
+	if err != nil {
+		t.Fatal(err)
+	}
+	why, err := sandboxOutOfDate(lay, after)
+	if err != nil || !strings.Contains(why, "LATE_EDIT") {
+		t.Fatalf("want the change made during the build said to be missing from the sandbox, got %q, %v", why, err)
 	}
 }

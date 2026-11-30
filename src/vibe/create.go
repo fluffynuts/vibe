@@ -221,6 +221,10 @@ func createSandbox(ctx context.Context, lay layout.Layout, name, target, profile
 	if agent == "" {
 		agent = "claude"
 	}
+	// What the sandbox is built from is recorded as it is now, as it's built: sbx takes minutes over a big kit, and a profile
+	// changed meanwhile isn't in the sandbox, so it mustn't be in its record either (the sandbox would pass as up to date).
+	built := state.Instance{Name: name, Profile: profile, Target: target, Agent: agent, MemoryStore: memoryStore}
+	builtErr := recordBuild(lay, &built)
 	memSize := merged.Memory
 	if memSize == "" {
 		memSize = "12g"
@@ -345,7 +349,7 @@ func createSandbox(ctx context.Context, lay layout.Layout, name, target, profile
 	if was, found, err := state.Load(vibeHome, name); err == nil && found {
 		inst.CompanionPort = was.CompanionPort
 	}
-	if err = recordBuild(lay, &inst); err != nil {
+	if inst.KitHash, inst.KitParts, err = built.KitHash, built.KitParts, builtErr; err != nil {
 		note("WARNING: couldn't record what sandbox '%s' was built from, so it will be taken as out of date: %s", name, err)
 	}
 	if git = giveGitAccess(vibeHome, name, git, repoOf(target)); git != nil {
