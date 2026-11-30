@@ -345,7 +345,7 @@ func createSandbox(ctx context.Context, lay layout.Layout, name, target, profile
 	if was, found, err := state.Load(vibeHome, name); err == nil && found {
 		inst.CompanionPort = was.CompanionPort
 	}
-	if inst.KitHash, err = kitFingerprint(lay, inst); err != nil {
+	if err = recordBuild(lay, &inst); err != nil {
 		note("WARNING: couldn't record what sandbox '%s' was built from, so it will be taken as out of date: %s", name, err)
 	}
 	if git = giveGitAccess(vibeHome, name, git, repoOf(target)); git != nil {

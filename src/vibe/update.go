@@ -186,7 +186,16 @@ func sandboxOutOfDate(lay layout.Layout, inst state.Instance) (string, error) {
 		return "it was built before vibe wrote the version 3 kits that sbx's agents now need", nil
 	case !strings.HasPrefix(inst.KitHash, fingerprintVersion):
 		return "it was built before vibe kept track of the host's folders it gives a sandbox", nil
+	case len(inst.KitParts) == 0:
+		return "what it's built from has changed (it was built by an older vibe, which didn't record its parts, so what changed can't be named)", nil
 	default:
+		now, err := kitParts(lay, inst)
+		if err != nil {
+			return "", err
+		}
+		if what := whatChanged(inst.KitParts, now); what != "" {
+			return "what it's built from has changed: " + what, nil
+		}
 		return "what it's built from has changed", nil
 	}
 }

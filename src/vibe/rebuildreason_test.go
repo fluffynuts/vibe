@@ -1,0 +1,109 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"vibe/internal/layout"
+	"vibe/internal/state"
+)
+
+// builtWithParts is sandbox "box" of profile "p", built now: its fingerprint and the parts it's made of recorded, as a build
+// records them.
+func builtWithParts(t *testing.T) (lay layout.Layout, inst state.Instance) {
+	t.Helper()
+	lay = updateLayout(t)
+	inst = state.Instance{Name: "box", Profile: "p", Target: t.TempDir(), Agent: "claude"}
+	if err := recordBuild(lay, &inst); err != nil {
+		t.Fatal(err)
+	}
+	if inst.KitHash == "" || len(inst.KitParts) == 0 {
+		t.Fatalf("want the fingerprint and its parts recorded, got %q and %d parts", inst.KitHash, len(inst.KitParts))
+	}
+	return lay, inst
+}
+
+func TestRecordingWhatASandboxIsMadeOfLeavesItsFingerprintAsItWas(t *testing.T) {
+	lay, inst := builtWithParts(t)
+	want, err := kitFingerprint(lay, inst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inst.KitHash != want {
+		t.Fatal("the fingerprint recorded differs from kitFingerprint's: every sandbox would be taken as out of date")
+	}
+	if why, err := sandboxOutOfDate(lay, inst); err != nil || why != "" {
+		t.Fatalf("just built: %q, %v", why, err)
+	}
+}
+
+func TestANewStepNamesItselfAsWhatMadeTheSandboxOutOfDate(t *testing.T) {
+	lay, inst := builtWithParts(t)
+	writeFile(t, lay.HomePath("profiles", "p", "install-scripts", "99-pager"),
+		"#!/bin/sh\n# vibe: description: Give git a pager the sandbox has\necho pager\n")
+	why, err := sandboxOutOfDate(lay, inst)
+	t.Log(why)
+	if err != nil || !strings.Contains(why, "added") || !strings.Contains(why, "Give git a pager the sandbox has") {
+		t.Fatalf("want the new step named as added, got %q, %v", why, err)
+	}
+}
+
+func TestAChangedStepNamesItselfAsWhatMadeTheSandboxOutOfDate(t *testing.T) {
+	lay, inst := builtWithParts(t)
+	writeFile(t, lay.HomePath("profiles", "p", "install-scripts", "98-tools"),
+		"#!/bin/sh\n# vibe: description: Install the tools\necho v1\n")
+	if err := recordBuild(lay, &inst); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, lay.HomePath("profiles", "p", "install-scripts", "98-tools"),
+		"#!/bin/sh\n# vibe: description: Install the tools\necho v2\n")
+	why, err := sandboxOutOfDate(lay, inst)
+	if err != nil || !strings.Contains(why, "changed") || !strings.Contains(why, "Install the tools") || strings.Contains(why, "added") {
+		t.Fatalf("want the step named as changed, and nothing else, got %q, %v", why, err)
+	}
+}
+
+func TestARemovedStepNamesItselfAsWhatMadeTheSandboxOutOfDate(t *testing.T) {
+	lay, inst := builtWithParts(t)
+	writeFile(t, lay.HomePath("profiles", "p", "install-scripts", "98-tools"),
+		"#!/bin/sh\n# vibe: description: Install the tools\necho v1\n")
+	if err := recordBuild(lay, &inst); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(lay.HomePath("profiles", "p", "install-scripts", "98-tools")); err != nil {
+		t.Fatal(err)
+	}
+	why, err := sandboxOutOfDate(lay, inst)
+	if err != nil || !strings.Contains(why, "removed") || !strings.Contains(why, "Install the tools") {
+		t.Fatalf("want the step named as removed, got %q, %v", why, err)
+	}
+}
+
+func TestAFolderNowGivenNamesItselfAsWhatMadeTheSandboxOutOfDate(t *testing.T) {
+	lay := updateLayout(t)
+	nuget := filepath.Join(t.TempDir(), "nuget")
+	writeFile(t, lay.HomePath("profiles", "p", "settings.yaml"), "nugetDir: "+nuget+"\n")
+	inst := state.Instance{Name: "box", Profile: "p", Target: t.TempDir(), Agent: "claude"}
+	if err := recordBuild(lay, &inst); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(nuget, "packages"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	why, err := sandboxOutOfDate(lay, inst)
+	if err != nil || !strings.Contains(why, "folder") || !strings.Contains(why, "nuget") {
+		t.Fatalf("want the folder named, got %q, %v", why, err)
+	}
+}
+
+func TestASandboxBuiltBeforeItsPartsWereRecordedSaysTheChangeCantBeNamed(t *testing.T) {
+	lay, inst := builtWithParts(t)
+	inst.KitParts = nil
+	writeFile(t, lay.HomePath("profiles", "p", "install-scripts", "99-pager"), "#!/bin/sh\n# vibe: description: Give git a pager\necho pager\n")
+	why, err := sandboxOutOfDate(lay, inst)
+	if err != nil || !strings.Contains(why, "older vibe") {
+		t.Fatalf("want it to say an older vibe built it, so the change can't be named, got %q, %v", why, err)
+	}
+}

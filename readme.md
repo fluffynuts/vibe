@@ -237,7 +237,10 @@ when they're needed:
   built from: the kit, the agent, the environment, the published ports, and the folders of this
   machine's it's given (its memories, the review's inbox, the clipboard's history, the NuGet packages and package requests).
   Its Claude theme doesn't count. A sandbox built before vibe kept track (of any of these) is out
-  of date. Rebuilding carries across
+  of date. vibe keeps the parts of that as well as their fingerprint, so it says what changed: a library
+  step added, changed or removed (by its description), an environment variable, a published port, a folder
+  now given. A sandbox built by a vibe from before the parts were kept can't say, and says that instead.
+  Rebuilding carries across
   what vibe knows of (agent memories, theme, GitHub token, timezone, the conversation), but
   anything you installed by hand, or kept outside the workspace, goes with the old sandbox.
 
@@ -245,7 +248,7 @@ when they're needed:
 is counted down, on a terminal, for you to change your mind:
 
 ```
-vibe: sandbox 'my-app' is out of date: what it's built from has changed
+vibe: sandbox 'my-app' is out of date: what it's built from has changed: added install step “Give git a pager the sandbox has”
 rebuilding it in 5s — Enter to go now, s to skip this time, Ctrl-C to quit
 ```
 
