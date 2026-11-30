@@ -19,13 +19,22 @@ func builtWithParts(t *testing.T) (lay layout.Layout, inst state.Instance) {
 	t.Helper()
 	lay = updateLayout(t)
 	inst = state.Instance{Name: "box", Profile: "p", Target: t.TempDir(), Agent: "claude"}
-	if err := recordBuild(lay, &inst); err != nil {
+	if err := recordAsBuiltNow(lay, &inst); err != nil {
 		t.Fatal(err)
 	}
 	if inst.KitHash == "" || len(inst.KitParts) == 0 {
 		t.Fatalf("want the fingerprint and its parts recorded, got %q and %d parts", inst.KitHash, len(inst.KitParts))
 	}
 	return lay, inst
+}
+
+// recordAsBuiltNow records in inst what its sandbox would be built from now, as a build does.
+func recordAsBuiltNow(lay layout.Layout, inst *state.Instance) error {
+	doc, merged, err := loadKit(lay, inst.Profile)
+	if err != nil {
+		return err
+	}
+	return recordBuild(lay, inst, doc, merged)
 }
 
 func TestRecordingWhatASandboxIsMadeOfLeavesItsFingerprintAsItWas(t *testing.T) {
@@ -57,7 +66,7 @@ func TestAChangedStepNamesItselfAsWhatMadeTheSandboxOutOfDate(t *testing.T) {
 	lay, inst := builtWithParts(t)
 	writeFile(t, lay.HomePath("profiles", "p", "install-scripts", "98-tools"),
 		"#!/bin/sh\n# vibe: description: Install the tools\necho v1\n")
-	if err := recordBuild(lay, &inst); err != nil {
+	if err := recordAsBuiltNow(lay, &inst); err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, lay.HomePath("profiles", "p", "install-scripts", "98-tools"),
@@ -72,7 +81,7 @@ func TestARemovedStepNamesItselfAsWhatMadeTheSandboxOutOfDate(t *testing.T) {
 	lay, inst := builtWithParts(t)
 	writeFile(t, lay.HomePath("profiles", "p", "install-scripts", "98-tools"),
 		"#!/bin/sh\n# vibe: description: Install the tools\necho v1\n")
-	if err := recordBuild(lay, &inst); err != nil {
+	if err := recordAsBuiltNow(lay, &inst); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(lay.HomePath("profiles", "p", "install-scripts", "98-tools")); err != nil {
@@ -89,7 +98,7 @@ func TestAFolderNowGivenNamesItselfAsWhatMadeTheSandboxOutOfDate(t *testing.T) {
 	nuget := filepath.Join(t.TempDir(), "nuget")
 	writeFile(t, lay.HomePath("profiles", "p", "settings.yaml"), "nugetDir: "+nuget+"\n")
 	inst := state.Instance{Name: "box", Profile: "p", Target: t.TempDir(), Agent: "claude"}
-	if err := recordBuild(lay, &inst); err != nil {
+	if err := recordAsBuiltNow(lay, &inst); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(nuget, "packages"), 0o755); err != nil {
@@ -132,28 +141,50 @@ func TestAnUpToDateSandboxFromBeforePartsGainsThemWhenItsSessionStarts(t *testin
 	}
 }
 
-// What a sandbox's record says it was built from is what it was built from: a profile changed while sbx builds it (minutes,
-// for a big kit) isn't taken as built in, or the sandbox would be taken as up to date with a change it hasn't.
+// What a sandbox's record says it was built from is what it was built from. A rebuild reads the profile before it removes
+// the old sandbox, and sbx then takes minutes over a big kit: a change made in either time isn't in the sandbox, so it
+// mustn't be in its record, or the sandbox would be taken as up to date with a change it hasn't.
 func TestAProfileChangedWhileTheSandboxBuildsIsNotRecordedAsBuiltIn(t *testing.T) {
+	for _, during := range []string{"rm", "create"} {
+		t.Run("changed during sbx "+during, func(t *testing.T) {
+			lay := updateLayout(t)
+			inst := sandboxRecord(t, lay, "box", "p").inst
+			settings := lay.HomePath("profiles", "p", "settings.yaml")
+			dir := sbxtest.OnPath(t, "echo \"$*\" >>\"$(dirname \"$0\")/calls\"\n"+
+				"[ \"$1\" = "+during+" ] && printf 'env:\\n  LATE_EDIT: \"1\"\\n' >>"+shellQuote(settings)+"\n"+
+				"[ \"$1\" = ls ] && [ \"$2\" = --quiet ] && { printf 'box running\\n' | cut -d' ' -f1; exit 0; }\n"+
+				sbxLsJSON("box running\\n")+"exit 0\n")
+			if err := rebuildSandbox(context.Background(), lay, cliargs.Args{Force: true}, "box", inst.Target, true, false); err != nil {
+				t.Fatal(err)
+			}
+			calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+			if !strings.Contains(string(calls), "\n"+during) && !strings.HasPrefix(string(calls), during) {
+				t.Fatalf("sbx wasn't asked to %s: %s", during, calls)
+			}
+			after, _, err := state.Load(lay.Home, "box")
+			if err != nil {
+				t.Fatal(err)
+			}
+			why, err := sandboxOutOfDate(lay, after)
+			if err != nil || !strings.Contains(why, "LATE_EDIT") {
+				t.Fatalf("want the change made during the build said to be missing from the sandbox, got %q, %v", why, err)
+			}
+		})
+	}
+}
+
+func TestASandboxRebuiltFromAnUnchangedProfileIsUpToDate(t *testing.T) {
 	lay := updateLayout(t)
 	inst := sandboxRecord(t, lay, "box", "p").inst
-	settings := lay.HomePath("profiles", "p", "settings.yaml")
-	dir := sbxtest.OnPath(t, "echo \"$*\" >>\"$(dirname \"$0\")/calls\"\n"+
-		"[ \"$1\" = create ] && printf 'env:\\n  LATE_EDIT: \"1\"\\n' >>"+shellQuote(settings)+"\n"+
-		"[ \"$1\" = ls ] && [ \"$2\" = --quiet ] && { printf 'box running\\n' | cut -d' ' -f1; exit 0; }\n"+
-		sbxLsJSON("box running\\n")+"exit 0\n")
+	sbxtest.OnPath(t, "[ \"$1\" = ls ] && [ \"$2\" = --quiet ] && { echo box; exit 0; }\n"+sbxLsJSON("box running\\n")+"exit 0\n")
 	if err := rebuildSandbox(context.Background(), lay, cliargs.Args{Force: true}, "box", inst.Target, true, false); err != nil {
 		t.Fatal(err)
-	}
-	if calls, _ := os.ReadFile(filepath.Join(dir, "calls")); !strings.Contains(string(calls), "create") {
-		t.Fatalf("sbx wasn't asked to create the sandbox: %s", calls)
 	}
 	after, _, err := state.Load(lay.Home, "box")
 	if err != nil {
 		t.Fatal(err)
 	}
-	why, err := sandboxOutOfDate(lay, after)
-	if err != nil || !strings.Contains(why, "LATE_EDIT") {
-		t.Fatalf("want the change made during the build said to be missing from the sandbox, got %q, %v", why, err)
+	if why, err := sandboxOutOfDate(lay, after); err != nil || why != "" || len(after.KitParts) == 0 {
+		t.Fatalf("want it up to date with its parts recorded, got %q (%d parts), %v", why, len(after.KitParts), err)
 	}
 }

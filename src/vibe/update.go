@@ -19,6 +19,7 @@ import (
 	"vibe/internal/prompt"
 	"vibe/internal/running"
 	"vibe/internal/sbxrun"
+	"vibe/internal/settings"
 	"vibe/internal/state"
 )
 
@@ -40,21 +41,41 @@ var marshalKit = kitspec.MarshalV3
 // is left out: it's a choice rather than a feature, and sandboxes sharing a
 // profile can differ in it.
 func kitFingerprint(lay layout.Layout, inst state.Instance) (string, error) {
+	agent, doc, merged, err := kitAsBuilt(lay, inst)
+	if err != nil {
+		return "", err
+	}
+	return fingerprintOf(lay, inst, agent, doc, merged)
+}
+
+// kitAsBuilt is the kit and settings inst's sandbox would be built from now, and its agent, as they're fingerprinted.
+func kitAsBuilt(lay layout.Layout, inst state.Instance) (string, kitspec.Doc, settings.Settings, error) {
 	agent := inst.Agent
 	if agent == "" {
 		var err error
 		if agent, err = defaultAgentFor(lay, inst.Profile); err != nil {
-			return "", err
+			return "", nil, settings.Settings{}, err
 		}
 	}
 	doc, merged, err := loadKit(lay, inst.Profile)
 	if err != nil {
-		return "", err
+		return "", nil, settings.Settings{}, err
 	}
+	return agent, asFingerprinted(doc, agent), merged, nil
+}
+
+// asFingerprinted is doc, a kit as read from its profile, as it's fingerprinted: as sbx is handed it for agent, but for the
+// Claude theme (one chosen isn't a change to the sandbox).
+func asFingerprinted(doc kitspec.Doc, agent string) kitspec.Doc {
 	if agent != "claude" {
 		kitspec.DropClaudeFiles(doc)
 	}
 	kitspec.AppendAgentInstructions(doc, gittoken.KitInstructions)
+	return doc
+}
+
+// fingerprintOf is the fingerprint of a sandbox for inst built from doc and merged, with agent.
+func fingerprintOf(lay layout.Layout, inst state.Instance, agent string, doc kitspec.Doc, merged settings.Settings) (string, error) {
 	spec, err := marshalKit(doc, agent)
 	if err != nil {
 		return "", err

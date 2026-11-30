@@ -10,9 +10,9 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"vibe/internal/gittoken"
 	"vibe/internal/kitspec"
 	"vibe/internal/layout"
+	"vibe/internal/settings"
 	"vibe/internal/state"
 )
 
@@ -20,13 +20,16 @@ import (
 // changed: a library step added, one changed or removed, the environment, a port, a folder. The fingerprint itself is left
 // exactly as it was made before, or every sandbox would be taken as out of date again.
 
-// recordBuild records in inst what the sandbox is being built from: its fingerprint and the parts it's made of.
-func recordBuild(lay layout.Layout, inst *state.Instance) error {
-	hash, err := kitFingerprint(lay, *inst)
+// recordBuild records in inst what its sandbox is being built from: its fingerprint and the parts it's made of. asRead is its
+// kit as read from the profile for the build, and merged its settings, which aren't read again: the profile may have
+// changed since, and the sandbox hasn't the change.
+func recordBuild(lay layout.Layout, inst *state.Instance, asRead kitspec.Doc, merged settings.Settings) error {
+	doc := asFingerprinted(kitspec.Clone(asRead), inst.Agent)
+	hash, err := fingerprintOf(lay, *inst, inst.Agent, doc, merged)
 	if err != nil {
 		return err
 	}
-	parts, err := kitParts(lay, *inst)
+	parts, err := partsOf(lay, *inst, inst.Agent, doc, merged)
 	if err != nil {
 		return err
 	}
@@ -54,22 +57,15 @@ func recordPartsOfCurrent(lay layout.Layout, inst state.Instance) {
 // kitParts are the parts of what kitFingerprint fingerprints, a line each: "<what>: <which>|<digest>". Two lines with the same
 // what and which are the same part; a differing digest is a change to it.
 func kitParts(lay layout.Layout, inst state.Instance) ([]string, error) {
-	agent := inst.Agent
-	if agent == "" {
-		var err error
-		if agent, err = defaultAgentFor(lay, inst.Profile); err != nil {
-			return nil, err
-		}
-	}
-	doc, merged, err := loadKit(lay, inst.Profile)
+	agent, doc, merged, err := kitAsBuilt(lay, inst)
 	if err != nil {
 		return nil, err
 	}
-	if agent != "claude" {
-		kitspec.DropClaudeFiles(doc)
-	}
-	// As kitFingerprint does: what's fingerprinted is what's named.
-	kitspec.AppendAgentInstructions(doc, gittoken.KitInstructions)
+	return partsOf(lay, inst, agent, doc, merged)
+}
+
+// partsOf are the parts of fingerprintOf's fingerprint: what's fingerprinted is what's named.
+func partsOf(lay layout.Layout, inst state.Instance, agent string, doc kitspec.Doc, merged settings.Settings) ([]string, error) {
 	spec, err := marshalKit(doc, agent)
 	if err != nil {
 		return nil, err

@@ -133,6 +133,7 @@ func rebuildSandboxWith(ctx context.Context, lay layout.Layout, args cliargs.Arg
 	if err != nil {
 		return err
 	}
+	asRead := kitspec.Clone(doc)
 	merged.Agent = agent
 	warnUnsupportedFeatures(lay, profile, agent)
 
@@ -256,7 +257,7 @@ func rebuildSandboxWith(ctx context.Context, lay layout.Layout, args cliargs.Arg
 	// moves a sandbox rather than resizing it, and a rebuild with -f, or from
 	// the page, has no one to ask.
 	askSize := !args.Force && relocate == nil
-	err = createSandbox(ctx, lay, name, target, profile, doc, merged, askSize, zone, askZone, restoreMemories, memoryStore, git, !args.Force)
+	err = createSandbox(ctx, lay, name, target, profile, doc, asRead, merged, askSize, zone, askZone, restoreMemories, memoryStore, git, !args.Force)
 	if err != nil && savedMemories {
 		note("  '%s' is gone, and its memories are safe in %s: running vibe again makes it again and restores them", name, memoryStore)
 	}
