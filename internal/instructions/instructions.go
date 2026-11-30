@@ -157,15 +157,17 @@ const AptToolsHeading = "Installing tools from apt"
 
 // WithAptToolsRule is merged with, ahead of it, the short form of what the apt-tools feature tells an agent: a tool it needs, from
 // apt, it installs without stopping to ask. Up front, for the reason the copyable-blocks rule is (an agent about to ask for a
-// tool doesn't think a kit relevant), and only for a kit that carries the feature.
-func WithAptToolsRule(merged, kit string) string {
+// tool doesn't think a kit relevant), and only for a kit that carries the feature. profileInstructions is the path of the sandbox's
+// profile's own instructions file, where the user allows other installers: named, as the feature's file has the same name.
+func WithAptToolsRule(merged, kit, profileInstructions string) string {
 	if !strings.Contains(kit, AptToolsHeading) {
 		return merged
 	}
 	const heading = "Installing tools from apt (from vibe)"
 	rule := heading + "\n" + strings.Repeat("-", len(heading)) + "\n\n" +
 		"When you need a tool and apt has it, install it (`sudo apt-get update && sudo apt-get install -y <package>`) and use it, without stopping to ask. " +
-		"Only from the apt repositories already configured: no new repositories or keys, and no other installers (curl | sh, npm, pip, cargo, go install) unless the user has said you may. " +
+		"Only from the apt repositories already configured: no new repositories or keys, and no other installers (curl | sh, npm, pip, cargo, go install) unless the user has said you may: " +
+		"they tell you so in this profile's own instructions file (" + profileInstructions + "). " +
 		"Tell the user what you installed: it is gone when the sandbox is rebuilt. " +
 		"More is in the section \"" + AptToolsHeading + "\" of your kit instructions.\n"
 	if merged == "" {

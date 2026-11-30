@@ -9,6 +9,7 @@ import (
 	"vibe/internal/instructions"
 	"vibe/internal/kitspec"
 	"vibe/internal/layout"
+	"vibe/internal/pathresolve"
 	"vibe/internal/state"
 )
 
@@ -34,6 +35,7 @@ func TestEverySandboxMayInstallToolsFromAptAndOnlyFromApt(t *testing.T) {
 		"to say what it installed":                      "Tell the user what you installed",
 		"that a blocked host is the user's to allow":    "don't work around it",
 		"that the project's own dependencies are apart": "project's own dependencies",
+		"where the user says so":                        "~/.vibe/profiles/<profile>/agent-instructions.md",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the instruction doesn't say %s (%q):\n%s", what, want, text)
@@ -60,6 +62,9 @@ func TestTheInstructionsAnAgentAlwaysLoadsLetItInstallFromApt(t *testing.T) {
 	}
 	if !strings.Contains(merged, "without stopping to ask") {
 		t.Errorf("the always-loaded instructions don't let it install from apt:\n%s", merged)
+	}
+	if mine := pathresolve.Tilde(lay.HomePath("profiles", "p", instructions.File)); !strings.Contains(merged, "("+mine+")") {
+		t.Errorf("the rule doesn't name this profile's own instructions file (%s), where the user allows other installers:\n%s", mine, merged)
 	}
 	writeFile(t, lay.HomePath("profiles", "p", "kit-instructions.md"), "")
 	if merged, _, _ := instructionsFor(lay, "box"); strings.Contains(merged, "without stopping to ask") {

@@ -6,7 +6,8 @@ from the repositories it is already configured with.
 
 - Only from the repositories already configured: don't add a repository, a signing key or a PPA, and don't install tools with
   `curl | sh`, npm, pip, cargo, `go install` or any other installer, unless the user has said you may. Those have carried
-  malicious packages, so they are the user's to allow.
+  malicious packages, so they are the user's to allow: they say so in the profile's own instructions file
+  (`~/.vibe/profiles/<profile>/agent-instructions.md` on their machine, not this feature's file of the same name).
 - This is for tools you use. The project's own dependencies are installed the way the project installs them (its package
   manager and lock file), as part of the work.
 - Tell the user what you installed when you report what you did: anything installed by hand is gone when the sandbox is

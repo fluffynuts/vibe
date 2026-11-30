@@ -52,7 +52,8 @@ func instructionsFor(lay layout.Layout, name string) (merged, agent string, err 
 	profileDir := lay.ProfileDir(inst.Profile)
 	project := read(filepath.Join(profileDir, instructions.File))
 	kit := read(filepath.Join(profileDir, instructions.KitFile))
-	merged = instructions.WithAptToolsRule(instructions.WithPullRequestRule(instructions.WithBackgroundWorkRule(instructions.WithCopyableBlocksRule(instructions.Merge(universal, project), kit), kit), kit), kit)
+	merged = instructions.WithAptToolsRule(instructions.WithPullRequestRule(instructions.WithBackgroundWorkRule(instructions.WithCopyableBlocksRule(instructions.Merge(universal, project), kit), kit), kit), kit,
+		pathresolve.Tilde(filepath.Join(profileDir, instructions.File)))
 	merged = gittoken.AlwaysLoaded + "\n" + merged
 	return merged, agent, nil
 }
