@@ -2095,6 +2095,49 @@ for (const op of ['Resolve', 'Dismiss']) {
   })
 }
 
+// answered is settled, with the user having had the last word on the threads ids: waiting on the agent, not on the user.
+const answered = (statuses, ...ids) => {
+  const fixture = settled(statuses)
+  return { ...fixture, review: { ...fixture.review, threads: fixture.review.threads.map((t) => ids.includes(t.id)
+    ? { ...t, comments: [...t.comments, { author: 'user', body: 'agreed', at: '2026-10-16T10:05:00Z' }] } : t) } }
+}
+
+// Going on is to what waits on the user: a thread they have answered is still open, but waits on the agent (the user went through
+// the files' comments first, then resolved the whole review's, and was taken back to the first file's).
+test('Resolve goes on past threads the user has answered, to one waiting on them', async () => {
+  const p = await reviewPage(answered({}, 2))
+  try {
+    await p.click('tab-review')
+    const shown = []
+    p.window.Element.prototype.scrollIntoView = function () { shown.push(this.id) }
+    await p.click(p.button('Resolve', p.$('review-thread-3')))
+    assert.deepEqual(shown, ['review-thread-4'], 'a.go (answered) passed over')
+  } finally { p.close() }
+})
+
+test('with every other thread answered, Resolve stays, saying nothing else waits on the user', async () => {
+  const p = await reviewPage(answered({}, 2, 3, 4))
+  try {
+    await p.click('tab-review')
+    const shown = []
+    p.window.Element.prototype.scrollIntoView = function () { shown.push(this.id) }
+    await p.click(p.button('Resolve', p.$('review-thread-1')))
+    assert.deepEqual(shown, [])
+    assert.match(p.$('toast').textContent, /Nothing else is waiting on you/)
+  } finally { p.close() }
+})
+
+test('a reply sent with Ctrl+Enter goes on past threads the user has answered', async () => {
+  const p = await reviewPage(answered({}, 3))
+  try {
+    await p.click('tab-review')
+    const shown = []
+    p.window.Element.prototype.scrollIntoView = function () { shown.push(this.id) }
+    await replyByKeys(p, 1, 'noted')
+    assert.deepEqual(shown, ['review-thread-2'], 'ui/b.go (answered) passed over')
+  } finally { p.close() }
+})
+
 test('Reopen stays at the comment it reopens', async () => {
   const p = await reviewPage(settled({ 3: 'resolved' }))
   try {

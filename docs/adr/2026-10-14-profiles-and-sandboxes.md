@@ -43,7 +43,9 @@ the model and effort) had nowhere to live that didn't make a profile look edited
   every release. A **profile** is compared with a fresh composition of the features it records (written to a temporary folder); the
   user's own files (`agent-instructions.md`, the preferences, the generated README) are left out of the comparison. A **sandbox** is
   compared by a **fingerprint** of what it was handed (the kit, the agent, the environment, the published ports and the host folders it
-  mounts, which `sandboxFolders` decides in one place). Composing and kit-building must be deterministic, which a test pins.
+  mounts, which `sandboxFolders` decides in one place). Composing and kit-building must be deterministic, which a test pins. Since
+  2026-11-30 the parts of that fingerprint are kept beside it, so an out-of-date sandbox says what changed: see
+  [2026-11-30-rebuild-reason](2026-11-30-rebuild-reason.md).
 - **Updating without asking, safely.** Composing records a hash of what it wrote (`composed-hash`). A profile that still matches it is
   unedited, so it is re-composed (backed up first); one that doesn't was edited by hand, and is **never** re-composed automatically (vibe
   warns at each session start, pointing at `vibe -C`); one with no hash is older than this vibe, so it is re-composed unless it is identical

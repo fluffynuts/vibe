@@ -19,6 +19,7 @@ import (
 	"vibe/internal/prompt"
 	"vibe/internal/running"
 	"vibe/internal/sbxrun"
+	"vibe/internal/settings"
 	"vibe/internal/state"
 )
 
@@ -40,21 +41,41 @@ var marshalKit = kitspec.MarshalV3
 // is left out: it's a choice rather than a feature, and sandboxes sharing a
 // profile can differ in it.
 func kitFingerprint(lay layout.Layout, inst state.Instance) (string, error) {
+	agent, doc, merged, err := kitAsBuilt(lay, inst)
+	if err != nil {
+		return "", err
+	}
+	return fingerprintOf(lay, inst, agent, doc, merged)
+}
+
+// kitAsBuilt is the kit and settings inst's sandbox would be built from now, and its agent, as they're fingerprinted.
+func kitAsBuilt(lay layout.Layout, inst state.Instance) (string, kitspec.Doc, settings.Settings, error) {
 	agent := inst.Agent
 	if agent == "" {
 		var err error
 		if agent, err = defaultAgentFor(lay, inst.Profile); err != nil {
-			return "", err
+			return "", nil, settings.Settings{}, err
 		}
 	}
 	doc, merged, err := loadKit(lay, inst.Profile)
 	if err != nil {
-		return "", err
+		return "", nil, settings.Settings{}, err
 	}
+	return agent, asFingerprinted(doc, agent), merged, nil
+}
+
+// asFingerprinted is doc, a kit as read from its profile, as it's fingerprinted: as sbx is handed it for agent, but for the
+// Claude theme (one chosen isn't a change to the sandbox).
+func asFingerprinted(doc kitspec.Doc, agent string) kitspec.Doc {
 	if agent != "claude" {
 		kitspec.DropClaudeFiles(doc)
 	}
 	kitspec.AppendAgentInstructions(doc, gittoken.KitInstructions)
+	return doc
+}
+
+// fingerprintOf is the fingerprint of a sandbox for inst built from doc and merged, with agent.
+func fingerprintOf(lay layout.Layout, inst state.Instance, agent string, doc kitspec.Doc, merged settings.Settings) (string, error) {
 	spec, err := marshalKit(doc, agent)
 	if err != nil {
 		return "", err
@@ -171,23 +192,53 @@ func updateProfile(lay layout.Layout, profile, backupName string) (profileOutcom
 }
 
 // sandboxOutOfDate says why the sandbox inst records is out of date, or ""
-// when it isn't.
+// when it isn't, on one line.
 func sandboxOutOfDate(lay layout.Layout, inst state.Instance) (string, error) {
+	why, changes, err := outOfDateChanges(lay, inst)
+	if err != nil || changes.none() {
+		return why, err
+	}
+	return why + ": " + changes.inline(), nil
+}
+
+// outOfDateChanges says why the sandbox inst records is out of date ("" when it isn't) and, when its record has the parts it
+// was built from, what changed in them, for the terminal to list.
+func outOfDateChanges(lay layout.Layout, inst state.Instance) (string, kitChanges, error) {
 	now, err := kitFingerprint(lay, inst)
 	if err != nil {
-		return "", err
+		return "", kitChanges{}, err
 	}
 	switch {
 	case inst.KitHash == now:
-		return "", nil
+		return "", kitChanges{}, nil
 	case inst.KitHash == "":
-		return "it was built before vibe kept track of what it was built from", nil
+		return "it was built before vibe kept track of what it was built from", kitChanges{}, nil
 	case strings.HasPrefix(inst.KitHash, "2:"):
-		return "it was built before vibe wrote the version 3 kits that sbx's agents now need", nil
+		return "it was built before vibe wrote the version 3 kits that sbx's agents now need", kitChanges{}, nil
 	case !strings.HasPrefix(inst.KitHash, fingerprintVersion):
-		return "it was built before vibe kept track of the host's folders it gives a sandbox", nil
+		return "it was built before vibe kept track of the host's folders it gives a sandbox", kitChanges{}, nil
+	case len(inst.KitParts) == 0:
+		return "what it's built from has changed (it was built by an older vibe, which didn't record its parts, so what changed can't be named)", kitChanges{}, nil
 	default:
-		return "what it's built from has changed", nil
+		parts, err := kitParts(lay, inst)
+		if err != nil {
+			return "", kitChanges{}, err
+		}
+		return "what it's built from has changed", changesBetween(inst.KitParts, parts), nil
+	}
+}
+
+// noteWhatChanged says lead + why, and, under it, what changed (see kitChanges.listed), coloured on a terminal.
+func noteWhatChanged(lead, why string, changes kitChanges) {
+	if changes.none() {
+		note("%s%s", lead, why)
+		return
+	}
+	note("%s%s:", lead, why)
+	plain := changes.listed(func(_, s string) string { return s })
+	shown := changes.listed(paint)
+	for i := range plain {
+		noteAs("  "+plain[i], "  "+shown[i])
 	}
 }
 
@@ -248,15 +299,16 @@ func autoUpdate(lay layout.Layout, args cliargs.Args, name, target string) error
 	if outcome.needsYou() {
 		note("WARNING: profile '%s' wasn't brought up to date: %s", inst.Profile, outcome.why)
 	}
-	why, err := sandboxOutOfDate(lay, inst)
+	why, changes, err := outOfDateChanges(lay, inst)
 	if err != nil {
 		note("WARNING: couldn't tell whether sandbox '%s' is up to date, so it's left as it is: %s", name, err)
 		return nil
 	}
 	if why == "" {
+		recordPartsOfCurrent(lay, inst)
 		return nil
 	}
-	note("sandbox '%s' is out of date: %s", name, why)
+	noteWhatChanged(fmt.Sprintf("sandbox '%s' is out of date: ", name), why, changes)
 	if headlessHere != nil {
 		note("  it isn't rebuilt while the headless vibe (%s) is using it — 'vibe --restart' here ends that vibe and brings the sandbox up to date", pidList(headlessHere))
 		return nil

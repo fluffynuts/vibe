@@ -212,6 +212,28 @@ func TestAgentsWithTheBackgroundWorkFeatureAreToldItsRuleUpFront(t *testing.T) {
 	}
 }
 
+func TestAgentsWithTheAptToolsFeatureAreToldItsRuleUpFront(t *testing.T) {
+	kit := "## " + AptToolsHeading + "\n\nInstall from apt.\n"
+	const mine = "~/.vibe/profiles/web/agent-instructions.md"
+	got := WithAptToolsRule("Universal instructions\n---\n\nBe kind.\n", kit, mine)
+	for _, want := range []string{"Be kind.", AptToolsHeading, "without stopping to ask", "apt-get install", "configured", "rebuilt", "(" + mine + ")"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q:\n%s", want, got)
+		}
+	}
+	if rule, mine := strings.Index(got, "apt-get install"), strings.Index(got, "Be kind."); rule < 0 || mine < rule {
+		t.Errorf("the rule isn't ahead of the user's instructions:\n%s", got)
+	}
+	if only := WithAptToolsRule("", kit, mine); !strings.Contains(only, "apt-get install") {
+		t.Errorf("with nothing of the user's, the rule is still wanted: %q", only)
+	}
+	for what, kit := range map[string]string{"no kit text": "", "kit text without it": "## Reviewing\n\nUse vibe-review.\n"} {
+		if got := WithAptToolsRule("Be kind.", kit, mine); got != "Be kind." {
+			t.Errorf("%s: the text changed to %q", what, got)
+		}
+	}
+}
+
 func TestAgentsWithReviewsAreToldToWritePullRequestsAsPRN(t *testing.T) {
 	kit := "## Text for the user to copy\n\nOne block.\n\n" + ReviewsHeading + "\n\nUse vibe-review.\n"
 	got := WithPullRequestRule("Universal instructions\n---\n\nBe kind.\n", kit)

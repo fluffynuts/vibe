@@ -44,6 +44,17 @@ author, sync), the network and packages banners, and the "Stopped… Stop them t
 - **Accessibility:** the pulse stops under `prefers-reduced-motion`; the button's accessible name says what the dot means; routine messages
   are announced politely (`role="status"`), warnings at once (`role="alert"`).
 
+## Background tasks by their labels (decided with the user 2026-11-30)
+
+The agent's list of background tasks (`background_tasks_changed`) names a command by the command itself, which in the balloon was
+an unreadable line of shell. The agent also gives each task a label as it starts it: Claude's `task_started` line carries the
+`task_id`, the label (`description`, as the agent wrote it in its tool call: "Wait for PR #43's CI to finish") and the
+`tool_use_id` of the call, whose input has the command (verified in a real conversation file, 2026-11-30). The conversation keeps
+the last 200 of each (labels by task, commands by call) and puts the label and command on the tasks it gives the page, whichever
+line comes first. The balloon lists a task by its label, with the command in a row beneath, closed until opened (the conversation's
+tool-call look), which matters most when the work began while the user was away from the tab; the stop's offer and the "ended"
+words name tasks by their labels too. A task with no `task_started` (an older Claude, another agent) is listed as before.
+
 ## Consequences
 
 - The conversation gains the lines the status took; the state is a dot until it's news.

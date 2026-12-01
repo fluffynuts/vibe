@@ -237,7 +237,14 @@ when they're needed:
   built from: the kit, the agent, the environment, the published ports, and the folders of this
   machine's it's given (its memories, the review's inbox, the clipboard's history, the NuGet packages and package requests).
   Its Claude theme doesn't count. A sandbox built before vibe kept track (of any of these) is out
-  of date. Rebuilding carries across
+  of date. vibe keeps the parts of that as well as their fingerprint, so it lists what changed, under added,
+  changed and removed: a library step (by its description; a file is known by where it goes, so one whose
+  description changes is changed, not removed and added), an environment variable, a published port, a folder
+  now given. On a terminal, each kind of step has a colour of its own. A sandbox built by a vibe from before the parts were kept can't say, and says that instead;
+  one that is up to date has its parts recorded when its session starts, so its next change can be named.
+  A re-compose (`vibe -C`, or the Admin tab's), which always rebuilds, says the same of the rebuild it is about
+  to make, or that nothing the sandbox is built from has changed.
+  Rebuilding carries across
   what vibe knows of (agent memories, theme, GitHub token, timezone, the conversation), but
   anything you installed by hand, or kept outside the workspace, goes with the old sandbox.
 
@@ -245,7 +252,11 @@ when they're needed:
 is counted down, on a terminal, for you to change your mind:
 
 ```
-vibe: sandbox 'my-app' is out of date: what it's built from has changed
+vibe: sandbox 'my-app' is out of date: what it's built from has changed:
+vibe:   added:
+vibe:     - install step: Install redis-server
+vibe:   changed:
+vibe:     - file: Run the startup scripts for: start-clipboard, start-redis
 rebuilding it in 5s — Enter to go now, s to skip this time, Ctrl-C to quit
 ```
 
@@ -976,6 +987,8 @@ What needs you ("no output for at least N minutes", a stop that hasn't taken eff
 longer true or you close it, with a steady amber dot. Clicking the button shows the list at any time (or that there is
 nothing); it then stays open until you close it (the button again, its ✕, or Escape). While background work runs, the
 balloon has a **Stop it** (or **Stop them all**) button: between the agent's answers it is the way to stop that work.
+Each task is listed by the label the agent gave it as it started it ("Wait for PR #43's CI to finish"), with the command
+itself in a row beneath, closed until you open it; a task the agent gave no label is listed by its command, as before.
 Anything that changed while you were on another tab, or in another window, pops up when you come back.
 
 ### CPU and memory bars
@@ -1502,6 +1515,15 @@ The other base features, which every guided profile has too:
 - **`copyable-blocks`** tells the agent to put text you will paste elsewhere (a pull request description, a commit message) in one fenced block with nothing else inside it, tagged `markdown` when it is Markdown, so the page's copy button takes just that text, and the page shows it formatted. Its remarks go outside the block. It is only an instruction, so an agent may not follow it; a sandbox composed before it needs `vibe -C` to have it.
 - **`timezone`** installs `tzdata`, which the image lacks, so the sandbox can be set to your timezone at every session
   start (a project whose tests expect a timezone gets it).
+- **`git-pager`** gives git a pager the sandbox has: Debian's git pages through `pager`, which the image hasn't, so `git diff`
+  and `git log` in the sandbox's terminal failed ("cannot run pager"). It sets the system's `core.pager` to `less` (or `cat`
+  without it), leaving a pager already set, a `pager` that is there, and your own `~/.gitconfig` alone. A sandbox composed
+  before it needs `vibe -C` to have it.
+- **`apt-tools`** lets the agent install a tool it needs from apt, and use it, without stopping to ask; only from the apt
+  repositories the image already has, as npm, PyPI and the like have carried malicious packages (tell it in a profile's
+  `agent-instructions.md` (`~/.vibe/profiles/<name>/agent-instructions.md`) when it may use those). It tells you what it installed, since a rebuild loses it: a tool needed
+  again and again belongs in the profile. It is only an instruction, so an agent may not follow it; a sandbox composed before it
+  needs `vibe -C` to have it.
 - **`review`** is the tooling behind the Review tab: the `vibe-review` command and its skill.
 
 The profile that comes out is an ordinary profile directory: edit it afterwards like any other.

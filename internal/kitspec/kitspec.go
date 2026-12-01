@@ -466,6 +466,38 @@ func Build(baseConfig, profileConfig Doc, defaultsDir, profileDir string, agentI
 	return merged, nil
 }
 
+// Clone is a copy of doc that changes to doc don't reach, nor its changes doc.
+func Clone(doc Doc) Doc {
+	if doc == nil {
+		return nil
+	}
+	return cloneValue(doc).(Doc)
+}
+
+func cloneValue(v interface{}) interface{} {
+	switch v := v.(type) {
+	case Doc:
+		out := make(Doc, len(v))
+		for k, e := range v {
+			out[k] = cloneValue(e)
+		}
+		return out
+	case map[string]interface{}:
+		out := make(map[string]interface{}, len(v))
+		for k, e := range v {
+			out[k] = cloneValue(e)
+		}
+		return out
+	case []interface{}:
+		out := make([]interface{}, len(v))
+		for i, e := range v {
+			out[i] = cloneValue(e)
+		}
+		return out
+	}
+	return v
+}
+
 // AppendAgentInstructions adds text to the end of the doc's
 // agentInstructions.content, on a line of its own.
 func AppendAgentInstructions(doc Doc, text string) {

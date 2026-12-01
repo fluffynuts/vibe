@@ -74,7 +74,10 @@ type Instance struct {
 	// KitHash fingerprints what the sandbox was built from (see
 	// kitFingerprint), to tell when it's out of date. Empty in records from
 	// before it was kept, which are.
-	KitHash   string    `yaml:"kitHash,omitempty"`
+	KitHash string `yaml:"kitHash,omitempty"`
+	// KitParts are what KitHash was made of, a line each ("install step: <its description>|<digest>"; see kitParts), so a
+	// sandbox out of date can say what changed. Empty in records from before they were kept: what changed can't be named then.
+	KitParts  []string  `yaml:"kitParts,omitempty"`
 	CreatedAt time.Time `yaml:"createdAt"`
 }
 

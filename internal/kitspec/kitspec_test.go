@@ -266,3 +266,15 @@ func TestDropClaudeFilesKeepsOtherFiles(t *testing.T) {
 		t.Fatalf("unexpected files: %v", files)
 	}
 }
+
+func TestACopyOfADocIsUnchangedByChangesToTheDoc(t *testing.T) {
+	doc := Doc{"setup": Doc{"install": []interface{}{Doc{"description": "one"}}}, "agentInstructions": Doc{"content": "kept"}}
+	copied := Clone(doc)
+	AppendAgentInstructions(doc, "added")
+	doc["setup"].(Doc)["install"] = append(doc["setup"].(Doc)["install"].([]interface{}), Doc{"description": "two"})
+	doc["setup"].(Doc)["install"].([]interface{})[0].(Doc)["description"] = "changed"
+	want := Doc{"setup": Doc{"install": []interface{}{Doc{"description": "one"}}}, "agentInstructions": Doc{"content": "kept"}}
+	if !reflect.DeepEqual(copied, want) {
+		t.Fatalf("want the copy as the doc was, got %#v", copied)
+	}
+}

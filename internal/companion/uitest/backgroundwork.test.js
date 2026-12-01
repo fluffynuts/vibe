@@ -80,6 +80,17 @@ test('a stop that has taken effect offers to stop what the agent still has runni
   } finally { p.close() }
 })
 
+test("the stop's offer names a task by the label the agent gave it", async () => {
+  const p = await convoPage({ running: true })
+  try {
+    await p.click('convo-stop')
+    const labelled = { task_id: 'b1', description: 'until gh run list | grep -q done; do sleep 20; done', label: 'Wait for the CI run', command: 'until gh run list | grep -q done; do sleep 20; done' }
+    p.at.agent = { running: false, background: true, tasks: [labelled], last: 1, events: [{ seq: 1, kind: 'done', text: 'stopped' }] }
+    await p.every('pollConversation')
+    assert.match(offer(p).textContent, /still has a task running in the background: "Wait for the CI run"/)
+  } finally { p.close() }
+})
+
 test('leaving the background work running stops nothing more', async () => {
   const p = await convoPage({ running: true })
   try {

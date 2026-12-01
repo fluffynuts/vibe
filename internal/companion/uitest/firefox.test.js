@@ -871,10 +871,32 @@ test('the emoji list follows the prompt as it scrolls', async () => {
       requestAnimationFrame(frame)
     }))
     const was = await settled()
-    const at = await page.locator('#convo-input').boundingBox()
-    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+    // The wheel is over the prompt itself, not the list, which opens over the prompt: a wheel over the list scrolls nothing of it.
+    const point = await page.evaluate(() => {
+      const ta = document.getElementById('convo-input')
+      const box = ta.getBoundingClientRect()
+      for (const fy of [0.5, 0.3, 0.7, 0.15, 0.85]) {
+        for (const fx of [0.5, 0.2, 0.8]) {
+          const x = box.left + box.width * fx
+          const y = box.top + box.height * fy
+          if (document.elementFromPoint(x, y) === ta) return { x, y }
+        }
+      }
+      return null
+    })
+    assert.ok(point, 'no part of the prompt is left uncovered by the list to scroll it with the wheel')
+    await page.mouse.move(point.x, point.y)
     // The line as listBox measures it: a computed line-height can be "normal" (macOS CI), which is no number to scroll by.
     await page.mouse.wheel(0, -3 * before.line)
+    // Playwright's wheel doesn't wait for the scroll it causes, and Firefox on macOS scrolls later (and smoothly): settling at once
+    // took the prompt as it was before the scroll began (macOS CI: scrollTop 94.65 → 94.65). So the scroll is waited for, then let
+    // settle; a prompt that never moves is said, after a bound.
+    await page.evaluate((from) => new Promise((resolve) => {
+      const ta = document.getElementById('convo-input')
+      const t0 = performance.now()
+      const frame = () => (ta.scrollTop < from || performance.now() - t0 > 5000 ? resolve() : requestAnimationFrame(frame))
+      requestAnimationFrame(frame)
+    }), was)
     const scrolled = { was, now: await settled() }
     assert.ok(scrolled.now < scrolled.was, `the prompt did not scroll (scrollTop ${scrolled.was} → ${scrolled.now}), so this tests nothing`)
     // Polled, saying where things were if the list never moves: it timed out once on macOS CI with nothing to go on.
