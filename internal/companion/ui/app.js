@@ -7870,10 +7870,25 @@
     }
   }
 
+  // refusedNote says that the API refused the agent's credentials (an API key that sbx holds is wrong, or a sign-in no longer
+  // good), so vibe stopped the turn rather than let the agent retry for minutes, and what to do about it.
+  function refusedNote(at) {
+    const fix = 'If sbx holds an API key for it, set a working one, or remove it with `sbx secret rm anthropic -f` and sign in; then send your prompt again.'
+    if (state.signinStart) {
+      convoNote('error', "Anthropic refused the agent's credentials (401), so the turn was stopped. Sign in again from the Admin tab. " + fix, at)
+      $('convo-log').lastElementChild.append(el('button', { type: 'button', class: 'small ghost', text: 'Open Sign-in', onclick: () => select('admin') }))
+      if (Date.now() - signInShown.lastCheck > SIGNIN_RECHECK_MS) loadSignIn()
+    } else {
+      convoNote('error', "Anthropic refused the agent's credentials (401), so the turn was stopped. In a terminal, run vibe in the sandbox's folder and sign in there with /login. " + fix, at)
+    }
+  }
+
   function showEvent(ev) {
     if (ev.kind === 'reset') { $('convo-log').replaceChildren(); convo.ticks.clear(); convo.group = null }
     else if (ev.kind === 'user') { convo.lastPrompt = ev.text || ''; userNote(ev) }
-    else if (ev.kind === 'agent') showAgent(ev.agent, ev.at, ev.text === 'stopped')
+    // A turn vibe stopped for refused credentials ends with the agent's own errors, which the refusal above says better.
+    else if (ev.kind === 'agent') showAgent(ev.agent, ev.at, ev.text === 'stopped' || ev.text === 'refused')
+    else if (ev.kind === 'refused') refusedNote(ev.at)
     else if (ev.kind === 'note') convoNote('meta', ev.text || '', undefined, ev.seq)
     else if (ev.kind === 'denied') deniedNote(ev)
     // What vibe said it was doing, no longer so (the sandbox is up): gone, not left to be read as current.

@@ -48,6 +48,9 @@ type fakeAgent struct {
 	firstPromptReached, firstPromptGate chan struct{}
 	promptsGiven                        int
 	killErr                             error // what Kill says
+	// refuse makes each turn report the API refusing its credentials (as Claude does while it retries a refused key), then wait for
+	// release or an interrupt.
+	refuse bool
 }
 
 func (f *fakeAgent) start(ctx context.Context, session string, onLine func([]byte)) (Agent, error) {
@@ -167,6 +170,9 @@ func (p *fakeProc) run() {
 				// It fails before it has answered.
 				p.err = p.f.err
 				return
+			}
+			if p.f.refuse {
+				p.say(`{"type":"system","subtype":"api_retry","attempt":3,"max_retries":10,"retry_delay_ms":2323,"error_status":401,"error":"authentication_failed","session_id":"` + p.id() + `"}`)
 			}
 			stopped := false
 			if p.f.release != nil {
@@ -504,6 +510,29 @@ func TestStoppingInterruptsTheTurnLeavingTheAgentAndSaysSo(t *testing.T) {
 	idle(t, s)
 	if n := f.count(&f.starts); n != 1 {
 		t.Errorf("%d agents started: the stopped one answers the next prompt", n)
+	}
+}
+
+// A turn whose credentials the API refuses (Claude says so as it retries, for minutes) is stopped at once, and said to have been
+// refused, not stopped by the user: retrying a refused key gets nowhere (the user, with a rubbish key in sbx).
+func TestATurnWhoseCredentialsAreRefusedIsStoppedAndSaidSo(t *testing.T) {
+	f := &fakeAgent{release: make(chan struct{}), refuse: true}
+	defer close(f.release)
+	s := converseServer(f)
+	send(t, s, "/api/conversation/send", `{"prompt":"please say hi"}`)
+	p := idle(t, s)
+	var kinds []string
+	for _, e := range p.Events {
+		kinds = append(kinds, e.Kind+":"+e.Text)
+	}
+	if !slices.Contains(kinds, "refused:") {
+		t.Errorf("events %q: want the refusal said", kinds)
+	}
+	if last := p.Events[len(p.Events)-1]; last.Kind != "done" || last.Text != "refused" {
+		t.Errorf("last event = %+v: want the turn ended as refused, not as stopped by the user", last)
+	}
+	if f.count(&f.interrupts) != 1 || f.count(&f.kills) != 0 {
+		t.Errorf("interrupts %d, kills %d: the turn is interrupted, the agent left", f.count(&f.interrupts), f.count(&f.kills))
 	}
 }
 

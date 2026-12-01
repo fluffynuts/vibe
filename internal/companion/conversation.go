@@ -94,7 +94,7 @@ var SessionID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,100}$`)
 // agent's output, how a turn ended, or that the conversation began anew.
 type event struct {
 	Seq   int             `json:"seq"`
-	Kind  string          `json:"kind"` // user, agent, note, error, done, reset, review, retract, denied
+	Kind  string          `json:"kind"` // user, agent, note, error, done, reset, review, retract, denied, refused
 	Text  string          `json:"text,omitempty"`
 	Agent json.RawMessage `json:"agent,omitempty"`
 	// Receipt is how far a user event got: see receiptSent.
@@ -144,6 +144,8 @@ type conversation struct {
 	answering bool
 	// stopping says an interrupt was sent and the turn has not yet ended.
 	stopping bool
+	// refused is a turn being stopped because the API refused the agent's credentials: it ends as refused, not as the user's stop.
+	refused bool
 	// tasks is what the agent has running in the background, as it last
 	// said (background_tasks_changed).
 	tasks []BackgroundTask
@@ -338,7 +340,7 @@ func (c *conversation) close() {
 	c.mu.Lock()
 	if c.busy() {
 		c.add("error", "vibe stopped before the agent had finished answering", nil)
-		c.answering, c.starting, c.stopping = false, false, false
+		c.answering, c.starting, c.stopping, c.refused = false, false, false, false
 	}
 	if c.agent != nil && len(c.tasks) > 0 {
 		c.add("note", "vibe stopped, and with it what the agent had running in the background: "+taskNames(c.tasks)+".", nil)
@@ -396,7 +398,7 @@ func (c *conversation) claim(prompt string, force bool) (int, bool) {
 	c.events[len(c.events)-1].Receipt = receiptSent
 	c.prompt = c.seq
 	if !c.answering {
-		c.answering, c.stopping, c.compacting = true, false, false
+		c.answering, c.stopping, c.compacting, c.refused = true, false, false, false
 		c.heard = c.clock()
 	}
 	c.disarmIdle()
@@ -555,7 +557,7 @@ func (c *conversation) startFailed(err error, stopped bool) {
 		c.setReceipt(w.seq, receiptUndelivered)
 	}
 	c.waiting, c.starting, c.cancelStart = nil, false, nil
-	c.answering, c.stopping = false, false
+	c.answering, c.stopping, c.refused = false, false, false
 	if stopped {
 		c.add("done", "stopped", nil)
 	} else {
@@ -593,7 +595,7 @@ func (c *conversation) agentEnded(agent Agent) {
 			c.add("error", "the agent ended before it had answered", nil)
 		}
 	}
-	c.answering, c.stopping, c.compacting = false, false, false
+	c.answering, c.stopping, c.compacting, c.refused = false, false, false, false
 	c.save()
 }
 
@@ -721,6 +723,8 @@ func (c *conversation) line(raw []byte) string {
 		TaskID        string           `json:"task_id"`
 		ToolUseID     string           `json:"tool_use_id"`
 		Description   string           `json:"description"`
+		ErrorStatus   int              `json:"error_status"`
+		Error         string           `json:"error"`
 	}
 	json.Unmarshal(raw, &head)
 	c.mu.Lock()
@@ -745,6 +749,24 @@ func (c *conversation) line(raw []byte) string {
 		return head.Type
 	case head.Type == "result" && head.NumTurns != nil && *head.NumTurns == 0 && head.Result == "":
 		// A resumed agent's first word, before any turn: nothing answered.
+		return head.Type
+	case head.Type == "system" && head.Subtype == "api_retry" && (head.ErrorStatus == 401 || head.Error == "authentication_failed"):
+		// Claude retries a refused key for minutes, saying so only here (from its third attempt): the turn can get nowhere, so it
+		// is stopped at once, and said to have been refused.
+		if c.answering && !c.refused {
+			c.refused, c.stopping = true, true
+			c.add("refused", "", nil)
+			c.heard = c.clock()
+			if agent := c.agent; agent != nil {
+				go func() {
+					if err := agent.Interrupt(); err != nil {
+						c.mu.Lock()
+						c.add("error", "the agent couldn't be asked to stop: "+err.Error(), nil)
+						c.mu.Unlock()
+					}
+				}()
+			}
+		}
 		return head.Type
 	case head.Type == "system" && head.Subtype == "permission_denied":
 		// The agent may not say it was refused: the page does, with why, and the mode it was in.
@@ -775,7 +797,7 @@ func (c *conversation) line(raw []byte) string {
 		if !c.answering && c.agent != nil {
 			// A turn the agent began by itself: something it left running
 			// has called it back.
-			c.answering, c.stopping, c.compacting = true, false, false
+			c.answering, c.stopping, c.compacting, c.refused = true, false, false, false
 		}
 		c.disarmIdle()
 	}
@@ -785,18 +807,22 @@ func (c *conversation) line(raw []byte) string {
 	c.heard = c.clock()
 	// The agent ends a turn it was interrupted in with a result it marks as an error: it is the user's stop, not a failure, and
 	// is marked so for the page.
+	ended := "stopped"
+	if c.refused {
+		ended = "refused"
+	}
 	mark := ""
 	if head.Type == "result" && c.stopping && head.IsError {
-		mark = "stopped"
+		mark = ended
 	}
 	c.add("agent", mark, append(json.RawMessage(nil), raw...))
 	if head.Type == "result" {
 		if c.stopping {
-			c.add("done", "stopped", nil)
+			c.add("done", ended, nil)
 		} else {
 			c.add("done", "", nil)
 		}
-		c.answering, c.stopping, c.compacting = false, false, false
+		c.answering, c.stopping, c.compacting, c.refused = false, false, false, false
 		c.armIdle()
 		// The agent goes on: what it has said so far is kept now.
 		c.save()
