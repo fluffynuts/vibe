@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	pathpkg "path"
 	"sort"
 	"strings"
 
@@ -122,7 +123,7 @@ func specParts(spec []byte) ([]string, error) {
 					// runner's description lists the startup scripts); it is still named by its description.
 					key, label := name, ""
 					if path := filePath(kind, item); path != "" {
-						key, label = path, name
+						key, label = path, fileLabel(path, name)
 					}
 					id := kind + ": " + key
 					seen[id]++
@@ -180,6 +181,19 @@ func filePath(kind string, item interface{}) string {
 	m, _ := item.(map[string]interface{})
 	path, _ := m["path"].(string)
 	return strings.TrimSpace(path)
+}
+
+// fileLabel is what a kit's file at path, described as description, is named by: its description, unless that is only the
+// file's name (what a file with no description line is given), which two plugins' plugin.json share; then where it goes, the
+// agent's home as ~.
+func fileLabel(path, description string) string {
+	if description != "" && description != pathpkg.Base(path) {
+		return description
+	}
+	if rest, ok := strings.CutPrefix(path, kitspec.AgentHome+"/"); ok {
+		return "~/" + rest
+	}
+	return path
 }
 
 // maxNamed bounds the parts a reason names on one line: past it, it says how many more.

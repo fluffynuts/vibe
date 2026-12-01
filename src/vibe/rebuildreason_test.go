@@ -316,3 +316,15 @@ func TestASessionStartListsWhatMadeTheSandboxOutOfDate(t *testing.T) {
 		t.Errorf("want what changed listed, got:\n%s", said)
 	}
 }
+
+// A file with no description of its own is described by its name, and two plugins each have a plugin.json: such a file is
+// named by where it goes, which says whose it is.
+func TestAFileDescribedOnlyByItsNameIsNamedByItsPath(t *testing.T) {
+	parts, err := specParts([]byte("setup:\n  files:\n    - path: /home/agent/.claude/plugins/vibe-review/.claude-plugin/plugin.json\n      description: plugin.json\n      content: x\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parts) < 1 || !strings.HasSuffix(parts[0], "|~/.claude/plugins/vibe-review/.claude-plugin/plugin.json") {
+		t.Fatalf("got %q", parts)
+	}
+}
