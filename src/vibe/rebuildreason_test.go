@@ -188,3 +188,61 @@ func TestASandboxRebuiltFromAnUnchangedProfileIsUpToDate(t *testing.T) {
 		t.Fatalf("want it up to date with its parts recorded, got %q (%d parts), %v", why, len(after.KitParts), err)
 	}
 }
+
+// A re-compose (vibe -C, or the page's) always rebuilds the sandbox, as asked: it says what the rebuild brings in, as a session
+// start does for a sandbox found out of date, so the user isn't left to guess.
+func TestReComposingSaysWhatTheRebuildBringsIn(t *testing.T) {
+	lay, _ := instructionsFixture(t)
+	inst := state.Instance{Name: "foo-browser", Profile: "foo-browser", Target: t.TempDir(), Agent: "claude"}
+	// Composed once, as the sandbox was built from: the fixture's profile is written by hand, and its first re-compose changes it.
+	if err := recomposeProfile(lay, cliargs.Args{Force: true, Profile: "foo-browser"}, "foo-browser", inst.Target, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordAsBuiltNow(lay, &inst); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.Save(lay.Home, inst); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, lay.BundlePath("library", "dashboard", "install-scripts", "02-tool"), "#!/bin/sh\n# vibe: description: Install the new tool\necho tool\n")
+	var err error
+	said := strings.Join(notesOf(func() {
+		err = recomposeProfile(lay, cliargs.Args{Force: true, Profile: "foo-browser"}, "foo-browser", inst.Target, false, nil)
+	}), "\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(said, "sandbox 'foo-browser'") || !strings.Contains(said, "added install step “Install the new tool”") {
+		t.Errorf("want the rebuild's change named, got:\n%s", said)
+	}
+}
+
+func TestReComposingWithNothingChangedSaysSo(t *testing.T) {
+	lay, _ := instructionsFixture(t)
+	inst := state.Instance{Name: "foo-browser", Profile: "foo-browser", Target: t.TempDir(), Agent: "claude"}
+	// Composed once, as the sandbox was built from: the fixture's profile is written by hand, and its first re-compose changes it.
+	if err := recomposeProfile(lay, cliargs.Args{Force: true, Profile: "foo-browser"}, "foo-browser", inst.Target, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordAsBuiltNow(lay, &inst); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.Save(lay.Home, inst); err != nil {
+		t.Fatal(err)
+	}
+	said := strings.Join(notesOf(func() {
+		if err := recomposeProfile(lay, cliargs.Args{Force: true, Profile: "foo-browser"}, "foo-browser", inst.Target, false, nil); err != nil {
+			t.Error(err)
+		}
+	}), "\n")
+	if !strings.Contains(said, "nothing it's built from has changed") {
+		t.Errorf("want it said that the rebuild changes nothing, got:\n%s", said)
+	}
+}
+
+func TestAChangeToTheKitsOtherSettingsIsNamedWithoutEmptyQuotes(t *testing.T) {
+	got := whatChanged([]string{"agent: claude|", "the kit's other settings: |aaa"}, []string{"agent: claude|", "the kit's other settings: |bbb"})
+	if got != "changed the kit's other settings" {
+		t.Fatalf("got %q", got)
+	}
+}

@@ -441,10 +441,41 @@ func checkReComposable(lay layout.Layout, profile string) error {
 }
 
 // recomposeProfile is reCompose up to the rebuild: the profile is backed up
-// and composed afresh. chosen is the features to compose it from, already
-// picked (as the companion page does); nil asks, unless args.Force keeps
-// those it has.
+// and composed afresh, and what the rebuild then brings into the sandbox is said.
+// chosen is the features to compose it from, already picked (as the companion
+// page does); nil asks, unless args.Force keeps those it has.
 func recomposeProfile(lay layout.Layout, args cliargs.Args, name, target string, warn bool, chosen []string) error {
+	if err := composeProfileAfresh(lay, args, name, target, warn, chosen); err != nil {
+		return err
+	}
+	sayWhatTheRebuildBringsIn(lay, args, name, target)
+	return nil
+}
+
+// sayWhatTheRebuildBringsIn says, for sandbox name about to be rebuilt from its re-composed profile, what has changed in what
+// it's built from, as a session start says of a sandbox out of date: a re-compose rebuilds whether or not anything did. A
+// sandbox with no record says nothing, and one whose change can't be told is said to be rebuilt all the same.
+func sayWhatTheRebuildBringsIn(lay layout.Layout, args cliargs.Args, name, target string) {
+	inst, found, err := state.Load(lay.Home, name)
+	if err != nil || !found {
+		return
+	}
+	if profile, err := resolveReInitProfile(lay.Home, args, name, target); err == nil {
+		inst.Profile = profile
+	}
+	why, err := sandboxOutOfDate(lay, inst)
+	switch {
+	case err != nil:
+		note("sandbox '%s' is rebuilt from it (what changed in what it's built from can't be told: %s)", name, err)
+	case why == "":
+		note("sandbox '%s' is rebuilt from it, though nothing it's built from has changed", name)
+	default:
+		note("sandbox '%s' is rebuilt from it: %s", name, why)
+	}
+}
+
+// composeProfileAfresh is recomposeProfile without saying what the rebuild brings in.
+func composeProfileAfresh(lay layout.Layout, args cliargs.Args, name, target string, warn bool, chosen []string) error {
 	profile, err := resolveReInitProfile(lay.Home, args, name, target)
 	if err != nil {
 		return err

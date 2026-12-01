@@ -241,6 +241,8 @@ when they're needed:
   step added, changed or removed (by its description), an environment variable, a published port, a folder
   now given. A sandbox built by a vibe from before the parts were kept can't say, and says that instead;
   one that is up to date has its parts recorded when its session starts, so its next change can be named.
+  A re-compose (`vibe -C`, or the Admin tab's), which always rebuilds, says the same of the rebuild it is about
+  to make, or that nothing the sandbox is built from has changed.
   Rebuilding carries across
   what vibe knows of (agent memories, theme, GitHub token, timezone, the conversation), but
   anything you installed by hand, or kept outside the workspace, goes with the old sandbox.

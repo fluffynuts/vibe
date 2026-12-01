@@ -216,7 +216,11 @@ func named(ids []string) string {
 	quoted := make([]string, len(shown))
 	for i, id := range shown {
 		what, which, _ := strings.Cut(id, ": ")
-		quoted[i] = what + " “" + strings.TrimSpace(which) + "”"
+		if which = strings.TrimSpace(which); which == "" {
+			quoted[i] = what
+			continue
+		}
+		quoted[i] = what + " “" + which + "”"
 	}
 	return strings.Join(quoted, ", ") + more
 }
