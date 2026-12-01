@@ -43,3 +43,4 @@ where there is something to say. A decision that is later changed gets a note in
 | [2026-11-25-review-to-pr](2026-11-25-review-to-pr.md) | The arrows go to unresolved comments; Submit says why it can't; the branch's pull request in the top bar, asked of the host's gh |
 | [2026-11-26-activity](2026-11-26-activity.md) | The Activity tab: time per repository and branch for a timesheet, measured by vibe and estimated from git; Needs attention |
 | [2026-11-26-windows-hidden-processes](2026-11-26-windows-hidden-processes.md) | On Windows, what a vibe with no console starts opens no window (internal/proc); commands in the sandbox use the folder where sbx mounted it (/c/Users/...) |
+| [2026-11-30-rebuild-reason](2026-11-30-rebuild-reason.md) | A rebuild says what changed: the parts a sandbox was built from, kept beside its fingerprint, listed as added, changed and removed |

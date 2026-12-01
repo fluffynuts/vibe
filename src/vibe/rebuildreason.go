@@ -19,7 +19,7 @@ import (
 
 // A sandbox's record keeps the parts its fingerprint was made of (kitParts), so a sandbox found out of date can say what
 // changed: a library step added, one changed or removed, the environment, a port, a folder. The fingerprint itself is left
-// exactly as it was made before, or every sandbox would be taken as out of date again.
+// exactly as it was made before, or every sandbox would be taken as out of date again. The decisions: docs/adr/2026-11-30-rebuild-reason.md.
 
 // recordBuild records in inst what its sandbox is being built from: its fingerprint and the parts it's made of. asRead is its
 // kit as read from the profile for the build, and merged its settings, which aren't read again: the profile may have
