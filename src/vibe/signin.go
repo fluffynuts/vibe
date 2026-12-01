@@ -58,6 +58,9 @@ func checkSignIn(ctx context.Context, name, agent string, p signInProbes) signin
 	default:
 		mode, said, err := p.claude(ctx)
 		status.AgentPart = signin.Claude(mode, said, err == nil)
+		if t, ok := trials.of(name); ok {
+			status.AgentPart = signin.WithTrial(status.AgentPart, t)
+		}
 	}
 	return status
 }

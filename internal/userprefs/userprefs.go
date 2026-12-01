@@ -45,6 +45,9 @@ type Prefs struct {
 	// unset, the settings' say.
 	PermissionMode string `yaml:"permissionMode,omitempty"`
 
+	// CheckSignIn is whether the agent's sign-in is tried with a tiny prompt each time vibe starts the sandbox; unset, it is.
+	CheckSignIn *bool `yaml:"checkSignIn,omitempty"`
+
 	Others map[string]interface{} `yaml:",inline"`
 }
 
@@ -131,6 +134,16 @@ func Update(dir string, change func(*Prefs)) error {
 			return fmt.Errorf("updating %s: %w", Path(dir), err)
 		}
 	}
+	if !sameChoice(current.CheckSignIn, want.CheckSignIn) {
+		if want.CheckSignIn == nil {
+			data, err = settings.Unset(data, "checkSignIn")
+		} else {
+			data, err = settings.Set(data, "checkSignIn", *want.CheckSignIn)
+		}
+		if err != nil {
+			return fmt.Errorf("updating %s: %w", Path(dir), err)
+		}
+	}
 	var left map[string]interface{}
 	if err := yaml.Unmarshal(data, &left); err != nil {
 		return fmt.Errorf("updating %s: %w", Path(dir), err)
@@ -150,6 +163,11 @@ func Update(dir string, change func(*Prefs)) error {
 		}
 	}
 	return nil
+}
+
+// sameChoice says whether two yes-or-no choices are the same, unset being a choice of its own.
+func sameChoice(a, b *bool) bool {
+	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }
 
 // modeOf is the mode the file has, which a change keeps (the user may have made

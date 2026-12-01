@@ -1,0 +1,115 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"vibe/internal/layout"
+	"vibe/internal/signin"
+)
+
+// sayingThen stands in for the trial's exec: it says lines, then waits until it is ended (its context), as Claude retrying does.
+func sayingThen(lines ...string) func(ctx context.Context, onLine func([]byte)) error {
+	return func(ctx context.Context, onLine func([]byte)) error {
+		for _, l := range lines {
+			onLine([]byte(l))
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+}
+
+// A refused key is known at the first refused retry: the trial ends there rather than waiting out Claude's retries.
+func TestATrialEndsAtTheFirstRefusal(t *testing.T) {
+	began := time.Now()
+	got := runTrial(context.Background(), sayingThen(`{"type":"system","subtype":"api_retry","attempt":3,"error_status":401,"error":"authentication_failed"}`))
+	if got.State != signin.TrialRefused || time.Since(began) > 5*time.Second {
+		t.Fatalf("got %+v after %s", got, time.Since(began))
+	}
+}
+
+func TestATrialThatNeverAnswersEndsAtItsLimitSayingSo(t *testing.T) {
+	was := trialWithin
+	trialWithin = 50 * time.Millisecond
+	t.Cleanup(func() { trialWithin = was })
+	got := runTrial(context.Background(), sayingThen(`{"type":"system","subtype":"init"}`))
+	if got.State != signin.TrialUnknown || got.Detail != "the agent didn't answer within 50ms" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestATrialThatCannotBeRunSaysWhy(t *testing.T) {
+	got := runTrial(context.Background(), func(context.Context, func([]byte)) error {
+		return errors.New("sbx: sandbox not running\nmore")
+	})
+	if got.State != signin.TrialUnknown || got.Detail != "the check couldn't be run: sbx: sandbox not running" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+// The card shows the last trial of its sandbox's agent with what claude auth status says.
+func TestTheCardShowsTheLastTrialOfItsSandbox(t *testing.T) {
+	t.Cleanup(func() { trials.forget("box") })
+	trials.record("box", signin.Trial{State: signin.TrialRefused, Detail: "Anthropic refused the agent's credentials (401)"})
+	status := checkSignIn(context.Background(), "box", "claude", signInProbes{
+		sbx:     func(context.Context) (string, error) { return "NAME\nbox", nil },
+		running: func(context.Context) (bool, bool) { return true, true },
+		claude: func(context.Context) (string, string, error) {
+			return "api-key", `{"loggedIn":true,"authMethod":"apiKey"}`, nil
+		},
+	})
+	if status.AgentPart.State != signin.Refused {
+		t.Fatalf("got %+v", status.AgentPart)
+	}
+}
+
+// The trial at start is on unless the profile says not, and the choice is kept in the profile's preferences.
+func TestTheTrialAtStartIsOnUntilTurnedOffAndTheChoiceIsKept(t *testing.T) {
+	lay := layout.New(t.TempDir(), t.TempDir())
+	writeFile(t, lay.HomePath("profiles", "p", "config.yaml"), "name: p\n")
+	kept := profileChoice{lay: lay, profile: "p"}
+	if on, err := kept.checkSignInAtStart(); err != nil || !on {
+		t.Fatalf("by default: %v, %v", on, err)
+	}
+	if err := kept.setCheckSignInAtStart(false); err != nil {
+		t.Fatal(err)
+	}
+	if on, err := kept.checkSignInAtStart(); err != nil || on {
+		t.Fatalf("turned off: %v, %v", on, err)
+	}
+	if prefs, _ := os.ReadFile(lay.HomePath("profiles", "p", "user-preferences.yaml")); !strings.Contains(string(prefs), "checkSignIn: false") {
+		t.Fatalf("preferences: %q", prefs)
+	}
+}
+
+// At a start, the agent is tried (unless the profile says not), and what is wrong is said in vibe's log; a check that works says
+// nothing.
+func TestAStartTriesTheAgentAndSaysWhenItIsRefused(t *testing.T) {
+	lay := layout.New(t.TempDir(), t.TempDir())
+	writeFile(t, lay.HomePath("profiles", "p", "config.yaml"), "name: p\n")
+	kept := profileChoice{lay: lay, profile: "p"}
+	tried := 0
+	try := func(found signin.Trial) func(context.Context) signin.Trial {
+		return func(context.Context) signin.Trial { tried++; return found }
+	}
+	said := strings.Join(notesOf(func() {
+		trySignInAtStart("box", kept, try(signin.Trial{State: signin.TrialRefused, Detail: "Anthropic refused the agent's credentials (401)"}))
+	}), "\n")
+	if tried != 1 || !strings.Contains(said, "WARNING") || !strings.Contains(said, "refused") || !strings.Contains(said, "sbx secret rm anthropic -f") {
+		t.Fatalf("tried %d, said:\n%s", tried, said)
+	}
+	if said := notesOf(func() { trySignInAtStart("box", kept, try(signin.Trial{State: signin.TrialWorks})) }); len(said) != 0 {
+		t.Fatalf("a working agent said %q", said)
+	}
+	if err := kept.setCheckSignInAtStart(false); err != nil {
+		t.Fatal(err)
+	}
+	trySignInAtStart("box", kept, try(signin.Trial{State: signin.TrialWorks}))
+	if tried != 2 {
+		t.Fatalf("tried %d times: want none once the profile says not", tried)
+	}
+}

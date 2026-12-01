@@ -268,3 +268,20 @@ func TestEveryPreferenceIsWrittenByUpdate(t *testing.T) {
 		}
 	}
 }
+
+func TestWhetherTheSignInIsTriedAtStartIsKeptAndTakenAway(t *testing.T) {
+	dir := t.TempDir()
+	off := false
+	if err := Update(dir, func(p *Prefs) { p.CheckSignIn = &off }); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := Load(dir); err != nil || p.CheckSignIn == nil || *p.CheckSignIn {
+		t.Fatalf("kept as %v, %v", p.CheckSignIn, err)
+	}
+	if err := Update(dir, func(p *Prefs) { p.CheckSignIn = nil }); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := Load(dir); err != nil || p.CheckSignIn != nil {
+		t.Fatalf("after taking it away: %v, %v", p.CheckSignIn, err)
+	}
+}
