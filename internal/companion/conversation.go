@@ -758,8 +758,9 @@ func (c *conversation) line(raw []byte) string {
 	}
 	if head.Type == "system" && head.Subtype == "task_started" && head.TaskID != "" {
 		c.rememberLabel(head.TaskID, taskLabel{label: head.Description, command: c.toolCommands[head.ToolUseID]})
-		// The list may have come first: what it holds is labelled now.
+		// The list may have come first: what it holds is labelled now, and kept so, for a vibe that dies before the next list.
 		c.tasks = c.labelled(c.tasks)
+		c.save()
 	}
 	if head.Type == "system" && head.Subtype == "init" {
 		if head.Model != "" {

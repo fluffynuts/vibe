@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -1516,5 +1517,25 @@ func TestTasksAreNamedByTheirLabelsWhereTheAgentGaveOne(t *testing.T) {
 	got := taskNames([]BackgroundTask{{ID: "b1", Label: "Wait for CI", Description: "gh pr checks --watch"}, {ID: "b2", Description: "npm test"}, {ID: "b3"}})
 	if want := `"Wait for CI", "npm test", "b3"`; got != want {
 		t.Fatalf("want %s, got %s", want, got)
+	}
+}
+
+// What is kept for the next vibe carries the label even when the agent listed the task before it said what it was: a vibe that
+// dies in between still has the next one name the work by its label, not its command.
+func TestABackgroundTaskLabelledAfterItWasListedIsKeptWithItsLabel(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "box.conversation.json")
+	c := &conversation{file: file}
+	c.line([]byte(`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1","task_type":"local_bash","description":"gh pr checks 43 --watch"}]}`))
+	c.line([]byte(`{"type":"system","subtype":"task_started","task_id":"b1","description":"Wait for PR #43's CI to finish"}`))
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept saved
+	if err := json.Unmarshal(data, &kept); err != nil {
+		t.Fatal(err)
+	}
+	if len(kept.Tasks) != 1 || kept.Tasks[0].Label != "Wait for PR #43's CI to finish" {
+		t.Errorf("kept %+v, want the task with its label", kept.Tasks)
 	}
 }
