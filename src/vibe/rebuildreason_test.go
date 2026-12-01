@@ -9,6 +9,7 @@ import (
 
 	"vibe/internal/cliargs"
 	"vibe/internal/layout"
+	"vibe/internal/prompt"
 	"vibe/internal/sbxtest"
 	"vibe/internal/state"
 )
@@ -212,7 +213,7 @@ func TestReComposingSaysWhatTheRebuildBringsIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(said, "sandbox 'foo-browser'") || !strings.Contains(said, "added install step “Install the new tool”") {
+	if !strings.Contains(said, "sandbox 'foo-browser' is rebuilt from it: what it's built from has changed:\n  added:\n    - install step: Install the new tool") {
 		t.Errorf("want the rebuild's change named, got:\n%s", said)
 	}
 }
@@ -244,5 +245,74 @@ func TestAChangeToTheKitsOtherSettingsIsNamedWithoutEmptyQuotes(t *testing.T) {
 	got := whatChanged([]string{"agent: claude|", "the kit's other settings: |aaa"}, []string{"agent: claude|", "the kit's other settings: |bbb"})
 	if got != "changed the kit's other settings" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// A file is the same file wherever it is, whatever it says of itself: the startup runner's description lists the startup scripts,
+// so adding one (redis) changed it, and the file was named as removed and added (the user, adding a feature).
+func TestAFileWhoseDescriptionChangesIsNamedAsChanged(t *testing.T) {
+	was := []string{"file: /home/agent/.local/bin/on-start|aaa|Run the startup scripts for: start-clipboard"}
+	now := []string{"file: /home/agent/.local/bin/on-start|bbb|Run the startup scripts for: start-clipboard, start-redis"}
+	if got, want := whatChanged(was, now), "changed file “Run the startup scripts for: start-clipboard, start-redis”"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// Records made before files were known by their paths name a file by its description: one still described so is the same file.
+func TestAFileRecordedByItsDescriptionIsMatchedByIt(t *testing.T) {
+	was := []string{"file: Set the Claude theme|aaa"}
+	now := []string{"file: /home/agent/.claude/theme.sh|bbb|Set the Claude theme"}
+	if got, want := whatChanged(was, now), "changed file “Set the Claude theme”"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// What changed, said on the terminal: a heading for each of added, changed and removed, and a line for each part under it, its
+// kind coloured where colour is wanted.
+func TestWhatChangedIsListedUnderHeadings(t *testing.T) {
+	was := []string{"startup step: Start redis|aaa", "install step: Old tool|ccc", "file: /bin/on-start|ddd|Run the startup scripts for: a"}
+	now := []string{"startup step: Start redis|bbb", "install step: Install redis-server|eee", "file: /bin/on-start|fff|Run the startup scripts for: a, b"}
+	lines := changesBetween(was, now).listed(func(_, s string) string { return s })
+	want := []string{
+		"added:", "  - install step: Install redis-server",
+		"changed:", "  - startup step: Start redis", "  - file: Run the startup scripts for: a, b",
+		"removed:", "  - install step: Old tool",
+	}
+	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("got:\n%s\nwant:\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
+	}
+	painted := changesBetween(was, now).listed(func(colour, s string) string { return "<" + colour + ">" + s + "</>" })
+	for _, want := range []string{"<1;97>added:</>", "<92>startup step</>", "<96>file</>", "<93>install step</>"} {
+		if !strings.Contains(strings.Join(painted, "\n"), want) {
+			t.Errorf("no %s in:\n%s", want, strings.Join(painted, "\n"))
+		}
+	}
+}
+
+// A file is known by its path in what's recorded, and named by its description.
+func TestAKitsFilesAreKnownByTheirPaths(t *testing.T) {
+	parts, err := specParts([]byte("setup:\n  files:\n    - path: /bin/on-start\n      description: \"Run the startup scripts for: a\"\n      content: x\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parts) < 1 || !strings.HasPrefix(parts[0], "file: /bin/on-start|") || !strings.HasSuffix(parts[0], "|Run the startup scripts for: a") {
+		t.Fatalf("got %q", parts)
+	}
+}
+
+func TestASessionStartListsWhatMadeTheSandboxOutOfDate(t *testing.T) {
+	lay, inst := builtWithParts(t)
+	if err := state.Save(lay.Home, inst); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, lay.HomePath("profiles", "p", "install-scripts", "99-redis"), "#!/bin/sh\n# vibe: description: Install redis-server\necho redis\n")
+	standIns(t, prompt.CountdownGo)
+	said := strings.Join(notesOf(func() {
+		if err := autoUpdate(lay, cliargs.Args{}, "box", inst.Target); err != nil {
+			t.Error(err)
+		}
+	}), "\n")
+	if !strings.Contains(said, "sandbox 'box' is out of date: what it's built from has changed:\n  added:\n    - install step: Install redis-server") {
+		t.Errorf("want what changed listed, got:\n%s", said)
 	}
 }

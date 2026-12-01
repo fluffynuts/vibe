@@ -463,14 +463,14 @@ func sayWhatTheRebuildBringsIn(lay layout.Layout, args cliargs.Args, name, targe
 	if profile, err := resolveReInitProfile(lay.Home, args, name, target); err == nil {
 		inst.Profile = profile
 	}
-	why, err := sandboxOutOfDate(lay, inst)
+	why, changes, err := outOfDateChanges(lay, inst)
 	switch {
 	case err != nil:
 		note("sandbox '%s' is rebuilt from it (what changed in what it's built from can't be told: %s)", name, err)
 	case why == "":
 		note("sandbox '%s' is rebuilt from it, though nothing it's built from has changed", name)
 	default:
-		note("sandbox '%s' is rebuilt from it: %s", name, why)
+		noteWhatChanged(fmt.Sprintf("sandbox '%s' is rebuilt from it: ", name), why, changes)
 	}
 }
 

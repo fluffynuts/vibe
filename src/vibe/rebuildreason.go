@@ -118,12 +118,22 @@ func specParts(spec []byte) ([]string, error) {
 				}
 				for _, item := range list {
 					name := stepName(item)
-					id := kind + ": " + name
+					// A file is known by where it goes, which stays put while what it says of itself changes (the startup
+					// runner's description lists the startup scripts); it is still named by its description.
+					key, label := name, ""
+					if path := filePath(kind, item); path != "" {
+						key, label = path, name
+					}
+					id := kind + ": " + key
 					seen[id]++
 					if seen[id] > 1 {
 						id += fmt.Sprintf(" (%d)", seen[id])
 					}
-					parts = append(parts, id+"|"+digestOf(item))
+					part := id + "|" + digestOf(item)
+					if label != "" {
+						part += "|" + label
+					}
+					parts = append(parts, part)
 				}
 			}
 			return rest
@@ -162,65 +172,164 @@ func digestOf(v interface{}) string {
 	return digest(string(data))
 }
 
-// maxNamed bounds the parts a reason names: past it, it says how many more.
+// filePath is the path a kit's file goes to, or "" for a step of another kind.
+func filePath(kind string, item interface{}) string {
+	if kind != stepKinds["files"] {
+		return ""
+	}
+	m, _ := item.(map[string]interface{})
+	path, _ := m["path"].(string)
+	return strings.TrimSpace(path)
+}
+
+// maxNamed bounds the parts a reason names on one line: past it, it says how many more.
 const maxNamed = 4
 
-// whatChanged says what differs between the parts a sandbox was built from (was) and those it would be built from now: what
-// was added, changed and removed, naming a few of each. "" when nothing it can name differs.
-func whatChanged(was, now []string) string {
-	split := func(parts []string) (map[string]string, []string) {
-		out := map[string]string{}
-		var order []string
-		for _, p := range parts {
-			id, d, _ := strings.Cut(p, "|")
-			out[id] = d
-			order = append(order, id)
-		}
-		return out, order
+// kitPart is one part of what a sandbox is built from, as a sentence names it: its kind ("install step") and which it is.
+type kitPart struct{ what, which string }
+
+// kitChanges are the parts added, changed and removed between what a sandbox was built from and what it would be built from now.
+type kitChanges struct{ added, changed, removed []kitPart }
+
+func (c kitChanges) none() bool { return len(c.added)+len(c.changed)+len(c.removed) == 0 }
+
+// recordedPart is a part as recorded: "<what>: <key>|<digest>", and "|<label>" when it is named other than by its key (a file,
+// known by its path and named by its description).
+type recordedPart struct {
+	what, key, digest, label string
+}
+
+func parsePart(p string) recordedPart {
+	id, rest, _ := strings.Cut(p, "|")
+	digest, label, _ := strings.Cut(rest, "|")
+	what, key, _ := strings.Cut(id, ": ")
+	return recordedPart{what: what, key: strings.TrimSpace(key), digest: digest, label: label}
+}
+
+func (r recordedPart) id() string { return r.what + ": " + r.key }
+
+func (r recordedPart) named() kitPart {
+	if r.label != "" {
+		return kitPart{r.what, r.label}
 	}
-	before, beforeOrder := split(was)
-	after, afterOrder := split(now)
-	var added, changed, removed []string
-	for _, id := range afterOrder {
-		d, ok := before[id]
+	return kitPart{r.what, r.key}
+}
+
+// changesBetween is what differs between the parts a sandbox was built from (was) and those it would be built from now. A part
+// recorded before files were known by their paths (by its description alone) is the file now described so.
+func changesBetween(was, now []string) kitChanges {
+	before := map[string]recordedPart{}
+	var beforeOrder []string
+	for _, p := range was {
+		r := parsePart(p)
+		before[r.id()] = r
+		beforeOrder = append(beforeOrder, r.id())
+	}
+	after := map[string]recordedPart{}
+	var afterOrder []recordedPart
+	for _, p := range now {
+		r := parsePart(p)
+		after[r.id()] = r
+		afterOrder = append(afterOrder, r)
+	}
+	matched := map[string]bool{}
+	var c kitChanges
+	for _, r := range afterOrder {
+		old, ok := before[r.id()]
+		if !ok && r.label != "" {
+			old, ok = before[r.what+": "+r.label]
+			if ok && old.label != "" {
+				ok = false
+			}
+		}
 		switch {
 		case !ok:
-			added = append(added, id)
-		case d != after[id]:
-			changed = append(changed, id)
+			c.added = append(c.added, r.named())
+		case old.digest != r.digest:
+			c.changed = append(c.changed, r.named())
+		}
+		if ok {
+			matched[old.id()] = true
 		}
 	}
 	for _, id := range beforeOrder {
-		if _, ok := after[id]; !ok {
-			removed = append(removed, id)
+		if !matched[id] {
+			c.removed = append(c.removed, before[id].named())
 		}
 	}
+	return c
+}
+
+// whatChanged says on one line what differs between was and now (see changesBetween), naming a few of each: "" when nothing it
+// can name differs.
+func whatChanged(was, now []string) string {
+	return changesBetween(was, now).inline()
+}
+
+// inline is what changed on one line, naming a few of each: "" when nothing did.
+func (c kitChanges) inline() string {
 	var says []string
-	for _, group := range []struct {
-		what string
-		ids  []string
-	}{{"added", added}, {"changed", changed}, {"removed", removed}} {
-		if len(group.ids) > 0 {
-			says = append(says, group.what+" "+named(group.ids))
-		}
+	for _, group := range c.groups() {
+		says = append(says, group.heading+" "+named(group.parts))
 	}
 	return strings.Join(says, "; ")
 }
 
-func named(ids []string) string {
-	shown := ids
+type changeGroup struct {
+	heading string
+	parts   []kitPart
+}
+
+func (c kitChanges) groups() []changeGroup {
+	var groups []changeGroup
+	for _, g := range []changeGroup{{"added", c.added}, {"changed", c.changed}, {"removed", c.removed}} {
+		if len(g.parts) > 0 {
+			groups = append(groups, g)
+		}
+	}
+	return groups
+}
+
+func named(parts []kitPart) string {
+	shown := parts
 	more := ""
-	if len(ids) > maxNamed {
-		shown, more = ids[:maxNamed], fmt.Sprintf(", and %d more", len(ids)-maxNamed)
+	if len(parts) > maxNamed {
+		shown, more = parts[:maxNamed], fmt.Sprintf(", and %d more", len(parts)-maxNamed)
 	}
 	quoted := make([]string, len(shown))
-	for i, id := range shown {
-		what, which, _ := strings.Cut(id, ": ")
-		if which = strings.TrimSpace(which); which == "" {
-			quoted[i] = what
+	for i, p := range shown {
+		if p.which == "" {
+			quoted[i] = p.what
 			continue
 		}
-		quoted[i] = what + " “" + which + "”"
+		quoted[i] = p.what + " “" + p.which + "”"
 	}
 	return strings.Join(quoted, ", ") + more
+}
+
+// The colours of what changed, on a terminal: its headings bright and bold, and each kind of step in a colour of its own, so the
+// kinds can be told apart at a glance.
+const colorChangeHeading = "1;97"
+
+var partColours = map[string]string{"startup step": "92", "file": "96", "install step": "93"}
+
+// listed is what changed as lines for the terminal: a heading for each of added, changed and removed, and a line under it for
+// each part, all of them. paint styles a piece of text in a colour (see paint), or leaves it plain.
+func (c kitChanges) listed(paint func(colour, s string) string) []string {
+	var lines []string
+	for _, g := range c.groups() {
+		lines = append(lines, paint(colorChangeHeading, g.heading+":"))
+		for _, p := range g.parts {
+			what := p.what
+			if colour := partColours[p.what]; colour != "" {
+				what = paint(colour, what)
+			}
+			if p.which == "" {
+				lines = append(lines, "  - "+what)
+				continue
+			}
+			lines = append(lines, "  - "+what+": "+p.which)
+		}
+	}
+	return lines
 }

@@ -237,9 +237,10 @@ when they're needed:
   built from: the kit, the agent, the environment, the published ports, and the folders of this
   machine's it's given (its memories, the review's inbox, the clipboard's history, the NuGet packages and package requests).
   Its Claude theme doesn't count. A sandbox built before vibe kept track (of any of these) is out
-  of date. vibe keeps the parts of that as well as their fingerprint, so it says what changed: a library
-  step added, changed or removed (by its description), an environment variable, a published port, a folder
-  now given. A sandbox built by a vibe from before the parts were kept can't say, and says that instead;
+  of date. vibe keeps the parts of that as well as their fingerprint, so it lists what changed, under added,
+  changed and removed: a library step (by its description; a file is known by where it goes, so one whose
+  description changes is changed, not removed and added), an environment variable, a published port, a folder
+  now given. On a terminal, each kind of step has a colour of its own. A sandbox built by a vibe from before the parts were kept can't say, and says that instead;
   one that is up to date has its parts recorded when its session starts, so its next change can be named.
   A re-compose (`vibe -C`, or the Admin tab's), which always rebuilds, says the same of the rebuild it is about
   to make, or that nothing the sandbox is built from has changed.
@@ -251,7 +252,11 @@ when they're needed:
 is counted down, on a terminal, for you to change your mind:
 
 ```
-vibe: sandbox 'my-app' is out of date: what it's built from has changed: added install step “Give git a pager the sandbox has”
+vibe: sandbox 'my-app' is out of date: what it's built from has changed:
+vibe:   added:
+vibe:     - install step: Install redis-server
+vibe:   changed:
+vibe:     - file: Run the startup scripts for: start-clipboard, start-redis
 rebuilding it in 5s — Enter to go now, s to skip this time, Ctrl-C to quit
 ```
 
