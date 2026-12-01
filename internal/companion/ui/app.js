@@ -1087,6 +1087,9 @@
       state.signin = !!res.body.signin
       state.signinStart = !!res.body.signinStart
       state.signinKey = !!res.body.signinKey
+      state.signinTrial = !!res.body.signinTrial
+      state.agentTrial = res.body.agentTrial || null
+      renderSignInNotice(signInShown.parts || {})
       state.packages = res.body.packages
       state.packageSync = res.body.packageSync
       $('admin-signin').hidden = !state.signin
@@ -4064,21 +4067,34 @@
   const CODE_PATIENCE_POLLS = 15
   // How soon after a look at the sign-ins a failed prompt asks for another.
   const SIGNIN_RECHECK_MS = 10000
-  const SIGNIN_WORDS = { 'signed-in': ['Signed in', 'ok'], 'signed-out': ['Signed out', 'bad'], 'needs-policy': ['Needs a network policy', 'bad'], unknown: ['Unknown', ''], unsupported: ['Not checked', ''] }
+  const SIGNIN_WORDS = { 'signed-in': ['Signed in', 'ok'], 'signed-out': ['Signed out', 'bad'], refused: ['Refused', 'bad'], 'needs-policy': ['Needs a network policy', 'bad'], unknown: ['Unknown', ''], unsupported: ['Not checked', ''] }
 
   function renderSignInPart(id, name, part, kind) {
     const [word, cls] = SIGNIN_WORDS[part.state] || SIGNIN_WORDS.unknown
     const box = $(id)
     const steps = (part.manual || []).map((line) => el('li', { text: line }))
-    const go = state.signinStart && part.state === 'signed-out'
+    const go = state.signinStart && (part.state === 'signed-out' || part.state === 'refused')
       ? el('button', { type: 'button', class: 'signin-go', 'data-kind': kind, text: 'Sign in', disabled: signInShown.watching, onclick: () => startSignIn(kind) })
       : null
     box.replaceChildren(...[
       el('div', { class: 'signin-head' }, el('strong', { text: name }), el('span', { class: 'pill ' + cls, text: word }), go),
       part.detail ? el('p', { class: 'note muted', text: part.detail }) : null,
       kind === 'agent' && state.signinKey ? signInKeyOption() : null,
+      kind === 'agent' && state.signinTrial ? signInTrialOption() : null,
       steps.length ? el('details', {}, el('summary', { text: 'Do it yourself' }), el('ol', { class: 'steps' }, ...steps)) : null,
     ].filter(Boolean))
+  }
+
+  // Whether each start tries the agent with a tiny prompt: what claude auth status can't say, whether Anthropic takes its
+  // credential. A few tokens a start, so it can be turned off; kept in the profile.
+  function signInTrialOption() {
+    const box = el('input', { type: 'checkbox', checked: signInShown.trialAtStart !== false })
+    box.addEventListener('change', async () => {
+      const res = await api('/api/signin/trial/at-start', { method: 'POST', body: JSON.stringify({ on: box.checked }) })
+      if (!res.ok) { box.checked = !box.checked; signInProblem("Couldn't keep that: " + (res.body.error || 'HTTP ' + res.status)); return }
+      signInShown.trialAtStart = box.checked
+    })
+    return el('label', { class: 'signin-trial' }, box, ' Try the agent with a tiny prompt each time vibe starts the sandbox (a few tokens), so a refused key or a lapsed sign-in is found before you send anything')
   }
 
   // The other way to sign Claude in: an API key, for someone who has one and not a subscription. It is kept in sbx, which hands
@@ -4104,7 +4120,7 @@
       run: async () => {
         input.value = '' // not left on the page, whatever comes of it
         const res = await api('/api/signin/apikey', { method: 'POST', body: JSON.stringify({ key }) })
-        if (res.ok) loadSignIn()
+        if (res.ok) checkSignInNow()
         return res
       },
     })
@@ -4118,14 +4134,20 @@
 
   // The conversation says when sign-in is needed, as it is there that a prompt would fail: sbx's own first (nothing starts
   // without it), then the agent's. What could not be told is not said: only what is known to be signed out.
+  // The last trial of the agent (in the page's state, from vibe: no sbx asked) knows better than the card's reading of claude auth
+  // status, which only says a credential is set.
   function renderSignInNotice(parts) {
     const docker = (parts.docker || {}).state === 'signed-out'
-    const agent = (parts.agentSignIn || {}).state === 'signed-out'
+    const trial = (state.agentTrial || {}).state
+    const refused = (parts.agentSignIn || {}).state === 'refused' || trial === 'refused'
+    const agent = (parts.agentSignIn || {}).state === 'signed-out' || trial === 'signed-out'
     const name = parts.agent || 'The agent'
-    $('convo-signin').hidden = !(docker || agent)
+    $('convo-signin').hidden = !(docker || refused || agent)
     $('convo-signin-text').textContent = docker
       ? 'sbx is not signed in to Docker, so nothing can start. Sign in from the Admin tab.'
-      : name + ' is not signed in, so it cannot answer yet. Sign in from the Admin tab.'
+      : refused
+        ? name + "'s credentials were refused by Anthropic, so it cannot answer. Sign in again, or set a working API key, from the Admin tab."
+        : name + ' is not signed in, so it cannot answer yet. Sign in from the Admin tab.'
   }
 
   async function loadSignIn() {
@@ -4142,6 +4164,10 @@
         return
       }
       signInProblem('')
+      if (state.signinTrial) {
+        const trial = await api('/api/signin/trial')
+        if (trial.ok) { signInShown.trialAtStart = trial.body.atStart !== false; state.agentTrial = trial.body.last || state.agentTrial }
+      }
       signInShown.agent = res.body.agent || 'the agent'
       signInShown.parts = res.body
       renderSignInPart('signin-docker', 'Docker (sbx)', res.body.docker || { state: 'unknown' }, 'docker')
@@ -4157,7 +4183,19 @@
     // A sign-in begun before this page was opened (or reloaded) is picked up, not lost.
     if (state.signinStart && !signInShown.watching) await followSignIn(true)
   }
-  $('signin-check').addEventListener('click', loadSignIn)
+  // Check now tries the agent first, where the page can (a few tokens, only when asked), so the card says what is so, not only
+  // that a credential is set.
+  async function checkSignInNow() {
+    if (state.signinTrial) {
+      $('signin-check').disabled = true
+      signInProblem('Trying the agent with a tiny prompt…')
+      const res = await api('/api/signin/trial', { method: 'POST', body: '{}', timeout: 120000 })
+      if (res.ok) state.agentTrial = res.body
+      signInProblem(res.ok ? '' : "Couldn't try the agent: " + (res.body.error || 'HTTP ' + res.status))
+    }
+    await loadSignIn()
+  }
+  $('signin-check').addEventListener('click', checkSignInNow)
   $('convo-signin-open').addEventListener('click', () => select('admin'))
 
   async function startSignIn(kind) {

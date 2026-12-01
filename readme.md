@@ -856,6 +856,14 @@ whatever the sandbox asked to reach, so it can be a pattern of the agent's makin
 
 The page needs `sbx` to be signed in (`sbx login`), the same as `sbx policy` does; until then it says so.
 
+The agent's sign-in is tried, not only read: `claude auth status` only says that a credential is set, so each time vibe
+starts the sandbox (headless, as for the page) it tries the agent with a tiny prompt (`Reply with OK`, on Haiku, kept out of
+the conversation), and the Admin tab's **Sign-in** card says what it found. A key Anthropic refuses, or a sign-in that has
+lapsed, shows as **Refused** or **Signed out** there, in vibe's log, and on the Conversation tab, before you send anything.
+The try costs a few tokens; the card's checkbox turns it off for the profile (`checkSignIn: false` in its
+`user-preferences.yaml`). **Check now** tries again, as does storing a new key. A prompt that meets a refused key mid-turn
+(Claude retries one for minutes) is stopped at the first refusal, and the Conversation tab says why and what to do.
+
 When sbx has been signed out of Docker (`sbx logout` does it, and stops your sandboxes), a sandbox sbx has stopped can't be
 woken. With no terminal to answer on (as vibe runs it for the page), `sbx exec` fails at once, pointing to `sbx login`; on a
 terminal it starts a sign-in flow and waits for a browser. vibe recognises both (the command it names, and the flow's

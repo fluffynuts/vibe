@@ -1,0 +1,96 @@
+// Trying the agent's sign-in with a tiny prompt: `claude auth status` only says a credential is set; a trial says whether
+// Anthropic takes it. The card shows what it found, Check now runs one, a checkbox says whether a start runs one, and the
+// Conversation tab warns of a refusal found at start, from the page's state (no sbx asked).
+'use strict'
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { openPage } = require('./page.js')
+
+const SIGNED_IN = { state: 'signed-in', detail: 'API key', manual: ['do this'] }
+const REFUSED = { state: 'refused', detail: "Anthropic refused the agent's credentials (401)", manual: ['do this'] }
+
+async function pageWith({ tab = 'admin', agentTrial = null, part = SIGNED_IN, atStart = true, found = { state: 'works' } } = {}) {
+  const trial = { atStart }
+  const p = await openPage({
+    routes: {
+      '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, conversation: true, admin: true, signin: true, signinStart: true, signinKey: true,
+        signinTrial: true, agentTrial, attention: {} }),
+      '/api/admin': { state: 'running', info: '' },
+      '/api/signin': () => ({ agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: part }),
+      '/api/signin/job': { kind: '', lines: [] },
+      '/api/signin/trial': (call) => (call.method === 'POST' ? found : { atStart: trial.atStart, last: agentTrial }),
+      '/api/signin/trial/at-start': (call) => { trial.atStart = call.body.on; return { atStart: trial.atStart } },
+      '/api/signin/apikey': { set: true },
+      '/api/conversation': { events: [], last: 0, running: false },
+      '/api/log': { entries: [] },
+    },
+    storage: { 'vibe-companion-tab': tab },
+  })
+  await p.settle()
+  return { p, trial }
+}
+
+const agentRow = (p) => p.$('signin-agent')
+
+test('a refused credential is said on the card, with a way to sign in again', async () => {
+  const { p } = await pageWith({ part: REFUSED })
+  try {
+    assert.match(agentRow(p).querySelector('.pill').textContent, /refused/i)
+    assert.match(agentRow(p).querySelector('.pill').className, /bad/)
+    assert.ok(p.button('Sign in', agentRow(p)), 'no Sign in button for a refused credential')
+  } finally { p.close() }
+})
+
+test('Check now tries the agent, then reads the card again', async () => {
+  const { p } = await pageWith()
+  try {
+    const before = p.calls.filter((c) => c.path === '/api/signin').length
+    p.$('signin-check').click()
+    await p.settle()
+    assert.equal(p.sent('/api/signin/trial').length, 1, 'no trial run')
+    assert.ok(p.calls.filter((c) => c.path === '/api/signin').length > before, 'the card was not read again')
+  } finally { p.close() }
+})
+
+test('the card has a checkbox, on by default, for trying the agent at each start, and it is kept', async () => {
+  const { p, trial } = await pageWith()
+  try {
+    const box = agentRow(p).querySelector('input[type=checkbox]')
+    assert.ok(box, 'no checkbox')
+    assert.equal(box.checked, true)
+    assert.match(box.closest('label').textContent, /each time vibe starts/i)
+    box.click()
+    await p.settle()
+    assert.deepEqual(p.posted('/api/signin/trial/at-start'), [{ on: false }])
+    assert.equal(trial.atStart, false)
+  } finally { p.close() }
+})
+
+test('a key just stored is tried', async () => {
+  const { p } = await pageWith()
+  try {
+    const input = agentRow(p).querySelector('input[type=password]')
+    input.value = 'sk-ant-new'
+    p.button('Use this key', agentRow(p)).click()
+    await p.settle()
+    await p.confirm(true)
+    await p.settle()
+    assert.equal(p.sent('/api/signin/trial').length, 1, 'the new key was not tried')
+  } finally { p.close() }
+})
+
+// claude auth status says signed in (a key is set): the trial in the page's state is what knows better.
+test("a refusal found at start is said on the Conversation tab, though the card's reading says signed in", async () => {
+  const { p } = await pageWith({ tab: 'conversation', part: SIGNED_IN, agentTrial: { state: 'refused', detail: "Anthropic refused the agent's credentials (401)" } })
+  try {
+    assert.equal(p.$('convo-signin').hidden, false)
+    assert.match(p.$('convo-signin-text').textContent, /refused/)
+  } finally { p.close() }
+})
+
+test('a trial that worked says nothing on the Conversation tab', async () => {
+  const { p } = await pageWith({ tab: 'conversation', agentTrial: { state: 'works' } })
+  try {
+    assert.equal(p.$('convo-signin').hidden, true)
+  } finally { p.close() }
+})
