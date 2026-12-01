@@ -18,6 +18,8 @@ const (
 	Unknown     State = "unknown"
 	NeedsPolicy State = "needs-policy"
 	Unsupported State = "unsupported"
+	// Refused is a credential that is set, which Anthropic refused when the agent was tried with it (see Trial).
+	Refused State = "refused"
 )
 
 // Part is the sign-in of one thing (Docker for sbx, or the agent): its state, who or why in Detail, and the commands
