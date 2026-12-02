@@ -256,10 +256,12 @@ func installBinary() error {
 	// a release — and leave 'vibe --upgrade' offering that release back.
 	// An installed development build has nothing to lose, though: leaving it is how an unpacked newer build went on running
 	// as the old one.
-	if replacing && vibe.Build == "" && !isDevelopmentVersion(installedVersion(dest)) {
-		note("  this is a development build (%s): leaving the vibe at %s as it is", vibe.String(), dest)
-		note("  to run this build from your PATH, copy %s there yourself", exe)
-		return warnIfNotOnPath(binDir, "vibe")
+	if replacing && vibe.Build == "" {
+		if installed := installedVersion(dest); !isDevelopmentVersion(installed) && !confirmReplaceRelease(installed, dest) {
+			note("  this is a development build (%s): leaving the vibe at %s as it is", vibe.String(), dest)
+			note("  to run this build from your PATH, copy %s there yourself", exe)
+			return warnIfNotOnPath(binDir, "vibe")
+		}
 	}
 	if err := replaceFile(exe, dest); err != nil {
 		return fmt.Errorf("copying the vibe binary to %s: %w", dest, err)
@@ -270,6 +272,26 @@ func installBinary() error {
 		note("  copied the vibe binary to %s", dest)
 	}
 	return warnIfNotOnPath(binDir, "vibe")
+}
+
+// confirmReplaceRelease asks, on the terminal, whether a development build replaces the release installed at dest (installed
+// is what it says of itself): a tester unpacking a build wants it on their PATH, but the release goes. No, unless told yes;
+// with no terminal to ask on, it is left, as it always was. A variable for tests.
+var confirmReplaceRelease = func(installed, dest string) bool {
+	reader, closeFn, ok := ttyReader()
+	if !ok {
+		return false
+	}
+	defer closeFn()
+	what := "a release"
+	if installed != "" {
+		what = installed
+	}
+	question := fmt.Sprintf("replace %s at %s with this development build (%s)? 'vibe --upgrade' brings a release back", what, pathresolve.Tilde(dest), vibe.String())
+	fmt.Fprintf(os.Stderr, "vibe: %s [y/N] ", askText(question))
+	line, _ := reader.ReadString('\n')
+	line = strings.ToLower(strings.TrimSpace(line))
+	return line == "y" || line == "yes"
 }
 
 // installedVersion is what the vibe at path says of itself (its --version), or "" when it can't be run. A variable for tests.
