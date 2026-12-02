@@ -1090,6 +1090,11 @@
       state.signinTrial = !!res.body.signinTrial
       state.agentTrial = res.body.agentTrial || null
       renderSignInNotice(signInShown.parts || {})
+      // A trial that answered since the card was read (the start's takes seconds, and the card is read as the page opens) has
+      // it read again: only on a new answer, as each read asks sbx.
+      const trialSays = JSON.stringify(state.agentTrial)
+      if (signInShown.trialSays !== undefined && trialSays !== signInShown.trialSays && state.signin && signInShown.asked) loadSignIn()
+      signInShown.trialSays = trialSays
       state.packages = res.body.packages
       state.packageSync = res.body.packageSync
       $('admin-signin').hidden = !state.signin

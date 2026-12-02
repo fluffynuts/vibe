@@ -197,3 +197,36 @@ test('a sign-in that works goes on to the conversation, as before', async () => 
     assert.match(p.$('toast').textContent, /signed in/i)
   } finally { p.close() }
 })
+
+// The card is read when the page opens, often before the start's trial has answered (it takes seconds): the trial's answer,
+// in the page's state, has the card read again, so it doesn't go on saying "Signed in" while the Conversation tab warns (the
+// user, a rubbish key set and the sandbox restarted).
+test('a trial that answers after the card was read has the card read again', async () => {
+  const host = { trial: null, part: SIGNED_IN }
+  const p = await openPage({
+    routes: {
+      '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, conversation: true, admin: true, signin: true, signinStart: true,
+        signinTrial: true, agentTrial: host.trial, attention: {} }),
+      '/api/admin': { state: 'running', info: '' },
+      '/api/signin': () => ({ agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: host.part }),
+      '/api/signin/job': { kind: '', lines: [] },
+      '/api/signin/trial': (call) => (call.method === 'POST' ? host.trial : { atStart: true, last: host.trial }),
+      '/api/conversation': { events: [], last: 0, running: false },
+      '/api/log': { entries: [] },
+    },
+    storage: { 'vibe-companion-tab': 'admin' },
+  })
+  try {
+    await p.settle()
+    assert.match(agentRow(p).querySelector('.pill').textContent, /signed in/i)
+    host.trial = { state: 'refused', detail: "Anthropic refused the agent's credentials (401)" }
+    host.part = REFUSED
+    await p.every('tick')
+    await p.settle()
+    assert.match(agentRow(p).querySelector('.pill').textContent, /refused/i)
+    const asked = p.calls.filter((c) => c.path === '/api/signin').length
+    await p.every('tick')
+    await p.settle()
+    assert.equal(p.calls.filter((c) => c.path === '/api/signin').length, asked, 'read again with no new trial: each read asks sbx')
+  } finally { p.close() }
+})
