@@ -867,7 +867,8 @@ The agent's sign-in is tried, not only read: `claude auth status` only says that
 starts the sandbox (headless, as for the page) it tries the agent with a tiny prompt (`Reply with OK`, on Haiku, kept out of
 the conversation), and the Admin tab's **Sign-in** card says what it found. A key Anthropic refuses, or a sign-in that has
 lapsed, shows as **Refused** or **Signed out** there, in vibe's log, and on the Conversation tab, before you send anything.
-The try costs a few tokens; the card's checkbox turns it off for the profile (`checkSignIn: false` in its
+A sandbox found stopped and started again (sbx stops an idle one; the page wakes it) is tried again only if the last try
+didn't work: a refused key costs nothing to try, and one that works would cost tokens at every wake. The try costs a few tokens; the card's checkbox turns it off for the profile (`checkSignIn: false` in its
 `user-preferences.yaml`). **Check now** tries again, as does storing a new key, and signing in from the card. A sandbox
 keeps the credential it started with: signing in replaces sbx's (a key becomes your subscription), but a running sandbox goes
 on with the old one. So a credential still refused after a sign-in or a new key restarts the sandbox, then tries again; when

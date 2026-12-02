@@ -145,8 +145,16 @@ func (p profileChoice) setCheckSignInAtStart(on bool) error {
 // trySignInAtStart tries the sandbox's agent with try, as a start does unless the profile says not, and says in vibe's log what
 // is wrong: a refused credential or a missing sign-in fails every prompt from the page, which would otherwise only show its
 // dots. One that works, or can't be told, says nothing here (the Sign-in card says it).
+//
+// The start-up runs again each time the sandbox is found stopped and started (sbx stops an idle one, and the page wakes it):
+// an agent whose last trial worked isn't tried again then, as a trial that answers costs tokens each time; one refused, or
+// not tried by this vibe yet, is (a refusal costs none, and trying again is how a mended key is found). A credential that
+// fails later is caught by the turn it fails (see the conversation's refused), and Check now tries it whenever asked.
 func trySignInAtStart(name string, kept profileChoice, try func(context.Context) signin.Trial) {
 	if on, err := kept.checkSignInAtStart(); err != nil || !on {
+		return
+	}
+	if last, ok := trials.of(name); ok && last.State == signin.TrialWorks {
 		return
 	}
 	switch t := try(context.Background()); t.State {

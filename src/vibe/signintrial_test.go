@@ -149,3 +149,29 @@ func TestATrialIsCheckingWhileItRuns(t *testing.T) {
 		t.Fatalf("after it: %+v", after)
 	}
 }
+
+// A sandbox found stopped and started again (sbx stops an idle one; the page wakes it) runs its start-up again: one whose last
+// trial worked isn't tried again, as that costs tokens each wake; one refused, or never tried, is (a refusal costs none, and
+// trying again is how a mended key is found).
+func TestAStartUpAgainTriesTheAgentOnlyIfTheLastTrialDidNotWork(t *testing.T) {
+	lay := layout.New(t.TempDir(), t.TempDir())
+	writeFile(t, lay.HomePath("profiles", "p", "config.yaml"), "name: p\n")
+	kept := profileChoice{lay: lay, profile: "p"}
+	t.Cleanup(func() { trials.forget("box") })
+	tried := 0
+	try := func(context.Context) signin.Trial { tried++; return signin.Trial{State: signin.TrialWorks} }
+	for _, last := range []signin.TrialState{signin.TrialRefused, signin.TrialSignedOut, signin.TrialUnknown} {
+		trials.record("box", signin.Trial{State: last})
+		tried = 0
+		trySignInAtStart("box", kept, try)
+		if tried != 1 {
+			t.Errorf("last %s: tried %d times, want once", last, tried)
+		}
+	}
+	trials.record("box", signin.Trial{State: signin.TrialWorks})
+	tried = 0
+	trySignInAtStart("box", kept, try)
+	if tried != 0 {
+		t.Errorf("last worked: tried %d times, want none", tried)
+	}
+}
