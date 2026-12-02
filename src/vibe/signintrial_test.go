@@ -132,3 +132,20 @@ func TestTerminalSessionsAreTheOtherVibesInTheFolder(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// A trial is recorded as checking while it runs, so the card says so in the meantime.
+func TestATrialIsCheckingWhileItRuns(t *testing.T) {
+	t.Cleanup(func() { trials.forget("box") })
+	var during signin.Trial
+	tryWith(context.Background(), "box", func(ctx context.Context, onLine func([]byte)) error {
+		during, _ = trials.of("box")
+		onLine([]byte(`{"type":"result","subtype":"success","is_error":false}`))
+		return nil
+	})
+	if during.State != signin.TrialChecking {
+		t.Fatalf("during the trial: %+v", during)
+	}
+	if after, _ := trials.of("box"); after.State != signin.TrialWorks {
+		t.Fatalf("after it: %+v", after)
+	}
+}

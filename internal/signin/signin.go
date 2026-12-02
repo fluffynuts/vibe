@@ -20,6 +20,8 @@ const (
 	Unsupported State = "unsupported"
 	// Refused is a credential that is set, which Anthropic refused when the agent was tried with it (see Trial).
 	Refused State = "refused"
+	// Checking is a trial of the credential under way (see Trial): what it finds isn't known yet.
+	Checking State = "checking"
 )
 
 // Part is the sign-in of one thing (Docker for sbx, or the agent): its state, who or why in Detail, and the commands

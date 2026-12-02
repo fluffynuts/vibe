@@ -4072,7 +4072,7 @@
   const CODE_PATIENCE_POLLS = 15
   // How soon after a look at the sign-ins a failed prompt asks for another.
   const SIGNIN_RECHECK_MS = 10000
-  const SIGNIN_WORDS = { 'signed-in': ['Signed in', 'ok'], 'signed-out': ['Signed out', 'bad'], refused: ['Refused', 'bad'], 'needs-policy': ['Needs a network policy', 'bad'], unknown: ['Unknown', ''], unsupported: ['Not checked', ''] }
+  const SIGNIN_WORDS = { 'signed-in': ['Signed in', 'ok'], 'signed-out': ['Signed out', 'bad'], refused: ['Refused', 'bad'], checking: ['Checking…', ''], 'needs-policy': ['Needs a network policy', 'bad'], unknown: ['Unknown', ''], unsupported: ['Not checked', ''] }
 
   function renderSignInPart(id, name, part, kind) {
     const [word, cls] = SIGNIN_WORDS[part.state] || SIGNIN_WORDS.unknown
@@ -4194,6 +4194,7 @@
     if (state.signinTrial) {
       $('signin-check').disabled = true
       signInProblem('Trying the agent with a tiny prompt…')
+      if (signInShown.parts) renderSignInPart('signin-agent', signInShown.agent, { state: 'checking', detail: 'trying the agent with a tiny prompt…', manual: [] }, 'agent')
       const res = await api('/api/signin/trial', { method: 'POST', body: '{}', timeout: 120000 })
       if (res.ok) state.agentTrial = res.body
       signInProblem(res.ok ? '' : "Couldn't try the agent: " + (res.body.error || 'HTTP ' + res.status))

@@ -16,6 +16,8 @@ const (
 	TrialSignedOut TrialState = "signed-out"
 	TrialFailed    TrialState = "failed"
 	TrialUnknown   TrialState = "unknown"
+	// TrialChecking is a trial under way: no answer yet.
+	TrialChecking TrialState = "checking"
 )
 
 // Trial is a trial's outcome, and in Detail what was said of it.
@@ -68,6 +70,8 @@ var TrialUnanswered = Trial{State: TrialUnknown, Detail: "the agent ended withou
 // sign-in overrules it, an answer confirms it, and a trial that couldn't tell is said beside it, changing nothing.
 func WithTrial(part Part, t Trial) Part {
 	switch t.State {
+	case TrialChecking:
+		part.State, part.Detail = Checking, "trying the agent with a tiny prompt…"
 	case TrialRefused:
 		part.State, part.Detail = Refused, t.Detail
 	case TrialSignedOut:

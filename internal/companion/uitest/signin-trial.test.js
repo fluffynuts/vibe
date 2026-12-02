@@ -230,3 +230,31 @@ test('a trial that answers after the card was read has the card read again', asy
     assert.equal(p.calls.filter((c) => c.path === '/api/signin').length, asked, 'read again with no new trial: each read asks sbx')
   } finally { p.close() }
 })
+
+// While the start's trial runs, the card says Checking…, not what claude auth status said before it: then its answer.
+test('the card says Checking… while a trial runs, then what it found', async () => {
+  const host = { trial: { state: 'checking' }, part: { state: 'checking', detail: 'trying the agent with a tiny prompt…', manual: [] } }
+  const p = await openPage({
+    routes: {
+      '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, conversation: true, admin: true, signin: true, signinStart: true,
+        signinTrial: true, agentTrial: host.trial, attention: {} }),
+      '/api/admin': { state: 'running', info: '' },
+      '/api/signin': () => ({ agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: host.part }),
+      '/api/signin/job': { kind: '', lines: [] },
+      '/api/signin/trial': () => ({ atStart: true, last: host.trial }),
+      '/api/conversation': { events: [], last: 0, running: false },
+      '/api/log': { entries: [] },
+    },
+    storage: { 'vibe-companion-tab': 'admin' },
+  })
+  try {
+    await p.settle()
+    assert.match(agentRow(p).querySelector('.pill').textContent, /checking/i)
+    assert.equal(p.$('convo-signin').hidden, true, 'a trial under way is no warning')
+    host.trial = { state: 'refused', detail: 'refused' }
+    host.part = REFUSED
+    await p.every('tick')
+    await p.settle()
+    assert.match(agentRow(p).querySelector('.pill').textContent, /refused/i)
+  } finally { p.close() }
+})

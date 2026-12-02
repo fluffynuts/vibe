@@ -27,9 +27,16 @@ const trialPrompt = "claude --print --no-session-persistence --model haiku --out
 // trySignIn tries the sandbox's agent with a tiny prompt, run as the agent would run a turn, through sbx: what `claude auth
 // status` can't say, whether Anthropic takes the credential. What it found is kept for the Sign-in card.
 func trySignIn(ctx context.Context, name string) signin.Trial {
-	t := runTrial(ctx, func(ctx context.Context, onLine func([]byte)) error {
+	return tryWith(ctx, name, func(ctx context.Context, onLine func([]byte)) error {
 		return sbxrun.ExecStream(ctx, name, "", nil, onLine, asAgent(trialPrompt)...)
 	})
+}
+
+// tryWith is trySignIn running the trial with run: recorded as checking while it runs (the card says so, rather than what
+// claude auth status said), then as what it found.
+func tryWith(ctx context.Context, name string, run func(ctx context.Context, onLine func([]byte)) error) signin.Trial {
+	trials.record(name, signin.Trial{State: signin.TrialChecking})
+	t := runTrial(ctx, run)
 	trials.record(name, t)
 	return t
 }

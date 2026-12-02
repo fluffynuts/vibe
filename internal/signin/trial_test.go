@@ -96,3 +96,11 @@ func TestATrialThatCouldNotTellChangesNothingButIsSaid(t *testing.T) {
 		t.Fatalf("got %+v", part)
 	}
 }
+
+// While a trial runs, the card says so, rather than what claude auth status said before it (a credential is set).
+func TestATrialUnderWaySaysChecking(t *testing.T) {
+	part := WithTrial(Part{State: SignedIn, Detail: "API key"}, Trial{State: TrialChecking})
+	if part.State != Checking || part.Detail != "trying the agent with a tiny prompt…" {
+		t.Fatalf("got %+v", part)
+	}
+}
