@@ -1093,7 +1093,7 @@
       // A trial that answered since the card was read (the start's takes seconds, and the card is read as the page opens) has
       // it read again: only on a new answer, as each read asks sbx.
       const trialSays = JSON.stringify(state.agentTrial)
-      if (signInShown.trialSays !== undefined && trialSays !== signInShown.trialSays && state.signin && signInShown.asked) loadSignIn()
+      if (signInShown.trialSays !== undefined && trialSays !== signInShown.trialSays && state.signin && signInShown.asked) loadSignIn(true)
       signInShown.trialSays = trialSays
       state.packages = res.body.packages
       state.packageSync = res.body.packageSync
@@ -4155,8 +4155,11 @@
         : name + ' is not signed in, so it cannot answer yet. Sign in from the Admin tab.'
   }
 
-  async function loadSignIn() {
-    if (signInShown.checking) return
+  // afterward: asked for while a read is under way (by a trial that answered meanwhile), it reads again once that ends, rather
+  // than being dropped, as the read under way may have the card as it was before the answer. Other asks during one are the same
+  // ask, and are dropped: each read asks sbx.
+  async function loadSignIn(afterward) {
+    if (signInShown.checking) { if (afterward === true) signInShown.again = true; return }
     signInShown.checking = true
     signInShown.asked = true
     signInShown.lastCheck = Date.now()
@@ -4185,6 +4188,7 @@
       $('signin-check').disabled = false
       cardLoaded('signin')
     }
+    if (signInShown.again) { signInShown.again = false; return loadSignIn() }
     // A sign-in begun before this page was opened (or reloaded) is picked up, not lost.
     if (state.signinStart && !signInShown.watching) await followSignIn(true)
   }

@@ -258,3 +258,41 @@ test('the card says Checking… while a trial runs, then what it found', async (
     assert.match(agentRow(p).querySelector('.pill').textContent, /refused/i)
   } finally { p.close() }
 })
+
+// The card's first read takes seconds (it asks sbx): a trial answer that comes while it is under way is read again once it
+// ends, not dropped, or the card goes on saying what was so before it (the user: Signed in, while the Conversation tab warned).
+test('a trial answer that comes while the card is being read is read again after', async () => {
+  const host = { trial: null, part: SIGNED_IN, hold: null }
+  const p = await openPage({
+    routes: {
+      '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, conversation: true, admin: true, signin: true, signinStart: true,
+        signinTrial: true, agentTrial: host.trial, attention: {} }),
+      '/api/admin': { state: 'running', info: '' },
+      // The answer is what was so as the read began; a held one comes when the test lets it, as sbx's take seconds.
+      '/api/signin': () => {
+        const answer = { agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: host.part }
+        return host.hold ? host.hold.then(() => answer) : answer
+      },
+      '/api/signin/job': { kind: '', lines: [] },
+      '/api/signin/trial': () => ({ atStart: true, last: host.trial }),
+      '/api/conversation': { events: [], last: 0, running: false },
+      '/api/log': { entries: [] },
+    },
+    storage: { 'vibe-companion-tab': 'admin' },
+  })
+  try {
+    await p.settle()
+    let release
+    host.hold = new Promise((resolve) => { release = resolve })
+    p.$('signin-check').click()
+    for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve))
+    // The trial answers while that read is under way: the poll brings it.
+    host.trial = { state: 'refused', detail: 'refused' }
+    host.part = REFUSED
+    host.hold = null
+    await p.kick('tick')
+    release()
+    await p.settle()
+    assert.match(agentRow(p).querySelector('.pill').textContent, /refused/i)
+  } finally { p.close() }
+})
