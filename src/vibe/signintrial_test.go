@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"vibe/internal/layout"
+	"vibe/internal/running"
 	"vibe/internal/signin"
 )
 
@@ -119,5 +120,15 @@ func TestAStartTriesTheAgentAndSaysWhenItIsRefused(t *testing.T) {
 func TestTheCardsSignInOpensNoBrowserTab(t *testing.T) {
 	if !strings.HasPrefix(agentLoginCommand, "SBX_NO_DISPLAY=1 ") || !strings.HasSuffix(agentLoginCommand, "claude auth login") {
 		t.Fatalf("the agent's sign-in is %q", agentLoginCommand)
+	}
+}
+
+// A restart stops the sandbox under a terminal session in it: another vibe in the folder, not this headless one, nor a piece of
+// work (a rebuild) another vibe holds the folder for.
+func TestTerminalSessionsAreTheOtherVibesInTheFolder(t *testing.T) {
+	claims := []running.Claim{{PID: 10, Headless: true}, {PID: 11}, {PID: 12, Work: "rebuilding sandbox 'box'"}, {PID: 13}}
+	got := terminalSessions(claims, 13)
+	if len(got) != 1 || got[0] != "a terminal session (vibe, PID 11)" {
+		t.Fatalf("got %q", got)
 	}
 }

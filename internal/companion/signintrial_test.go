@@ -87,3 +87,84 @@ func get(t *testing.T, s *Server, path string) (int, map[string]interface{}) {
 	json.Unmarshal(rec.Body.Bytes(), &body)
 	return rec.Code, body
 }
+
+// restartServer is a page with an Admin tab and a trial, whose host says busy is running in the sandbox besides the agent's work.
+func restartServer(busy ...string) (*Server, *fakeAdmin) {
+	f := &fakeAdmin{}
+	s := adminServer(f, &fakeAgent{})
+	s.cfg.SignInTrial = &SignInTrial{
+		Run:        func(context.Context) signin.Trial { return signin.Trial{State: signin.TrialWorks} },
+		Last:       func() (signin.Trial, bool) { return signin.Trial{}, false },
+		AtStart:    func() (bool, error) { return true, nil },
+		SetAtStart: func(bool) error { return nil },
+		Busy:       func() []string { return busy },
+	}
+	return s, f
+}
+
+func restartsDone(t *testing.T, f *fakeAdmin) []string {
+	t.Helper()
+	var kinds []string
+	waitFor(t, "the restart to be done", func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		kinds = nil
+		for _, a := range f.done {
+			kinds = append(kinds, a.Kind)
+		}
+		return len(kinds) > 0
+	})
+	return kinds
+}
+
+// A sandbox keeps the credential it started with: a sign-in that changed sbx's (the user's subscription for a key) is only
+// used once the sandbox restarts, which, with nothing else running, is done at once.
+func TestARestartForANewSignInIsDoneWhenNothingIsRunning(t *testing.T) {
+	s, f := restartServer()
+	code, body := send(t, s, "/api/signin/restart", `{}`)
+	if code != http.StatusAccepted {
+		t.Fatalf("code %d, body %v", code, body)
+	}
+	if kinds := restartsDone(t, f); len(kinds) != 1 || kinds[0] != AdminRestart {
+		t.Fatalf("done %v, want one restart", kinds)
+	}
+}
+
+// What a restart would stop (a terminal session, work the agent left running) is said, and the restart waits to be told.
+func TestARestartForANewSignInSaysWhatItWouldStopAndWaitsToBeTold(t *testing.T) {
+	s, f := restartServer("a terminal session (vibe, PID 42)")
+	code, body := send(t, s, "/api/signin/restart", `{}`)
+	busy, _ := body["busy"].([]interface{})
+	if code != http.StatusConflict || len(busy) != 1 || busy[0] != "a terminal session (vibe, PID 42)" {
+		t.Fatalf("code %d, body %v", code, body)
+	}
+	f.mu.Lock()
+	done := len(f.done)
+	f.mu.Unlock()
+	if done != 0 {
+		t.Fatal("restarted without being told")
+	}
+	if code, body := send(t, s, "/api/signin/restart", `{"anyway":true}`); code != http.StatusAccepted {
+		t.Fatalf("told to: code %d, body %v", code, body)
+	}
+	if kinds := restartsDone(t, f); len(kinds) != 1 || kinds[0] != AdminRestart {
+		t.Fatalf("done %v", kinds)
+	}
+}
+
+func TestARestartForANewSignInWaitsForWorkTheAgentLeftRunning(t *testing.T) {
+	agent := &fakeAgent{linger: make(chan struct{})}
+	defer close(agent.linger)
+	f := &fakeAdmin{}
+	s := adminServer(f, agent)
+	s.cfg.SignInTrial = &SignInTrial{Run: func(context.Context) signin.Trial { return signin.Trial{} },
+		Last: func() (signin.Trial, bool) { return signin.Trial{}, false }, AtStart: func() (bool, error) { return true, nil },
+		SetAtStart: func(bool) error { return nil }}
+	send(t, s, "/api/conversation/send", `{"prompt":"run the tests in the background"}`)
+	waitFor(t, "the agent to leave work running", func() bool { return len(s.convo.backgroundTasks()) == 1 })
+	code, body := send(t, s, "/api/signin/restart", `{}`)
+	busy, _ := body["busy"].([]interface{})
+	if code != http.StatusConflict || len(busy) != 1 || busy[0] != `the agent's background task "Run the tests"` {
+		t.Fatalf("code %d, body %v", code, body)
+	}
+}

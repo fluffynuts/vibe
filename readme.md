@@ -864,7 +864,10 @@ starts the sandbox (headless, as for the page) it tries the agent with a tiny pr
 the conversation), and the Admin tab's **Sign-in** card says what it found. A key Anthropic refuses, or a sign-in that has
 lapsed, shows as **Refused** or **Signed out** there, in vibe's log, and on the Conversation tab, before you send anything.
 The try costs a few tokens; the card's checkbox turns it off for the profile (`checkSignIn: false` in its
-`user-preferences.yaml`). **Check now** tries again, as does storing a new key. A prompt that meets a refused key mid-turn
+`user-preferences.yaml`). **Check now** tries again, as does storing a new key, and signing in from the card. A sandbox
+keeps the credential it started with: signing in replaces sbx's (a key becomes your subscription), but a running sandbox goes
+on with the old one. So a credential still refused after a sign-in or a new key restarts the sandbox, then tries again; when
+that would stop something (work the agent left running, a terminal session in it) the card says what, with **Restart now**. A prompt that meets a refused key mid-turn
 (Claude retries one for minutes) is stopped at the first refusal, and the Conversation tab says why and what to do.
 
 When sbx has been signed out of Docker (`sbx logout` does it, and stops your sandboxes), a sandbox sbx has stopped can't be

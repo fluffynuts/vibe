@@ -95,7 +95,63 @@ test('a trial that worked says nothing on the Conversation tab', async () => {
   } finally { p.close() }
 })
 
-// A sign-in that finishes is tried at once: the last trial's refusal would otherwise stand, and the page went on to the
+// signingInThen is signingIn with a host that answers a restart as restart says, and tries as found (in turn, per try).
+async function signingInThen({ restart, found }) {
+  const host = { job: { kind: '', running: false, done: false, ok: false, lines: [] }, tries: 0, restarts: [] }
+  const p = await openPage({
+    routes: {
+      '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, conversation: true, admin: true, signin: true, signinStart: true,
+        signinTrial: true, agentTrial: { state: 'refused', detail: 'refused' }, attention: {} }),
+      '/api/admin': { state: 'running', info: '', job: { kind: 'restart', running: false } },
+      '/api/signin': () => ({ agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: REFUSED }),
+      '/api/signin/start': (call) => { host.job = { kind: call.body.kind, running: true, done: false, ok: false, lines: [] }; return host.job },
+      '/api/signin/job': () => host.job,
+      '/api/signin/trial': (call) => (call.method === 'POST' ? found[Math.min(host.tries++, found.length - 1)] : { atStart: true, last: null }),
+      '/api/signin/restart': (call) => { host.restarts.push(call.body); return restart(call.body) },
+      '/api/conversation': { events: [], last: 0, running: false },
+      '/api/log': { entries: [] },
+    },
+    storage: { 'vibe-companion-tab': 'admin' },
+  })
+  await p.settle()
+  await p.click(p.button('Sign in', p.$('signin-agent')))
+  host.job = { kind: 'agent', running: false, done: true, ok: true, lines: [] }
+  await p.every('pollSignInJob')
+  await p.settle()
+  p.host = host
+  return p
+}
+
+const REFUSED_TRY = { state: 'refused', detail: "Anthropic refused the agent's credentials (401)" }
+
+// A sandbox keeps the credential it started with (the user: signed in on the card, still refused until the sandbox was stopped
+// and started): one still refused after a sign-in is restarted, and tried again.
+test('a sign-in still refused restarts the sandbox, then tries again and goes on', async () => {
+  const p = await signingInThen({ restart: () => ({ restarting: true }), found: [REFUSED_TRY, { state: 'works' }] })
+  try {
+    assert.deepEqual(p.host.restarts, [{}])
+    assert.equal(p.sent('/api/signin/trial').length, 2, 'not tried again after the restart')
+    assert.equal(p.$('panel-conversation').hidden, false)
+  } finally { p.close() }
+})
+
+test('a restart that would stop something says what, and waits for Restart now', async () => {
+  const p = await signingInThen({
+    restart: (body) => (body.anyway ? { restarting: true } : { status: 409, body: { error: 'restarting the sandbox would stop what is running in it', busy: ['a terminal session (vibe, PID 42)'] } }),
+    found: [REFUSED_TRY, { state: 'works' }],
+  })
+  try {
+    assert.match(p.$('signin-status').textContent, /a terminal session \(vibe, PID 42\)/)
+    const now = p.button('Restart now', p.$('signin-status'))
+    assert.ok(now, 'no Restart now')
+    now.click()
+    await p.settle()
+    assert.deepEqual(p.host.restarts, [{}, { anyway: true }])
+    assert.equal(p.$('panel-conversation').hidden, false)
+  } finally { p.close() }
+})
+
+// A sign-in is tried at once: the last trial's refusal would otherwise stand, and the page went on to the
 // conversation saying "Signed in" with the refusal still above it (the user, a key in sbx still refused after signing in).
 async function signingIn(found) {
   const host = { job: { kind: '', running: false, done: false, ok: false, lines: [] } }
@@ -121,10 +177,11 @@ async function signingIn(found) {
   return p
 }
 
-test('a sign-in that leaves the agent refused is said, and the page stays on the card', async () => {
+// Still refused once the sandbox has restarted (its host here takes the restart): the page stays on the card, and says why.
+test('a sign-in that leaves the agent refused, after a restart too, is said, and the page stays on the card', async () => {
   const p = await signingIn({ state: 'refused', detail: "Anthropic refused the agent's credentials (401)" })
   try {
-    assert.equal(p.sent('/api/signin/trial').length, 1, 'the sign-in was not tried')
+    assert.equal(p.sent('/api/signin/trial').length, 2, 'not tried after the sign-in and again after the restart')
     assert.equal(p.$('panel-admin').hidden, false, 'moved to the conversation, though still refused')
     assert.doesNotMatch(p.$('toast').textContent, /You can prompt the agent now/)
     assert.match(p.$('signin-status').textContent, /still refuses the agent/)

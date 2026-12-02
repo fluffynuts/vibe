@@ -518,7 +518,7 @@ func startCompanion(lay layout.Layout, args cliargs.Args, name string) (stop fun
 		SignIn:                 signInFor(name, agent),
 		SignInStart:            signInStartFor(name, agent),
 		SignInAPIKey:           signInAPIKeyFor(agent),
-		SignInTrial:            signInTrialFor(name, agent, profileChoice{lay: lay, profile: inst.Profile}),
+		SignInTrial:            signInTrialFor(name, agent, inst.Target, profileChoice{lay: lay, profile: inst.Profile}),
 		Packages:               packageDesk(desk),
 		PackageConfig:          workspaceConfig,
 		PackageSync:            packageSyncOf(packageSync),

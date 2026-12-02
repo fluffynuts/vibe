@@ -3,11 +3,14 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"vibe/internal/companion"
+	"vibe/internal/running"
 	"vibe/internal/sbxrun"
 	"vibe/internal/signin"
 	"vibe/internal/userprefs"
@@ -91,7 +94,7 @@ func (r *trialRecord) forget(name string) {
 }
 
 // signInTrialFor is the Sign-in card's trial of the sandbox's agent: only Claude's can be tried.
-func signInTrialFor(name, agent string, kept profileChoice) *companion.SignInTrial {
+func signInTrialFor(name, agent, target string, kept profileChoice) *companion.SignInTrial {
 	if agent != "claude" {
 		return nil
 	}
@@ -100,7 +103,20 @@ func signInTrialFor(name, agent string, kept profileChoice) *companion.SignInTri
 		Last:       func() (signin.Trial, bool) { return trials.of(name) },
 		AtStart:    kept.checkSignInAtStart,
 		SetAtStart: kept.setCheckSignInAtStart,
+		Busy:       func() []string { return terminalSessions(running.Claims(kept.lay.Home, target), os.Getpid()) },
 	}
+}
+
+// terminalSessions are the vibes in the folder other than this one (self) with a terminal on the sandbox, which a restart
+// would stop under the user: not a headless one, nor one holding the folder for a piece of work.
+func terminalSessions(claims []running.Claim, self int) []string {
+	var sessions []string
+	for _, c := range claims {
+		if c.PID != self && !c.Headless && c.Work == "" {
+			sessions = append(sessions, fmt.Sprintf("a terminal session (vibe, PID %d)", c.PID))
+		}
+	}
+	return sessions
 }
 
 // checkSignInAtStart is whether the profile's sandboxes have their agent tried at each start: yes, unless it says not.

@@ -470,6 +470,7 @@ func (s *Server) apiRoutes() []apiRoute {
 		{"POST /api/signin/trial", s.serving(signInTrialFeature, s.signInTrialRun)},
 		{"GET /api/signin/trial", s.serving(signInTrialFeature, s.signInTrialState)},
 		{"POST /api/signin/trial/at-start", s.serving(signInTrialFeature, s.signInTrialAtStart)},
+		{"POST /api/signin/restart", s.serving(signInTrialFeature, s.signInRestart)},
 		{"GET /api/power", s.serving(powerFeature, s.powerState)},
 		{"POST /api/power", s.serving(powerFeature, s.powerDo)},
 		{"GET /api/power/log", s.serving(powerFeature, s.powerLog)},

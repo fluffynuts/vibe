@@ -4120,7 +4120,7 @@
       run: async () => {
         input.value = '' // not left on the page, whatever comes of it
         const res = await api('/api/signin/apikey', { method: 'POST', body: JSON.stringify({ key }) })
-        if (res.ok) checkSignInNow()
+        if (res.ok) afterCredentialChange(false)
         return res
       },
     })
@@ -4235,14 +4235,51 @@
       if (job.ok && job.kind === 'agent' && state.signinTrial) {
         // Tried at once: a sign-in can finish and still leave the agent refused (a key sbx holds is used before it), and the
         // last trial's refusal would otherwise stand.
-        await checkSignInNow()
-        const found = (state.agentTrial || {}).state
-        if (found === 'works') signedInGoOn()
-        else if (found === 'refused') signInProblem('Signed in, but Anthropic still refuses the agent. If sbx holds an API key, it may be used before your sign-in: set a working one, or remove it with `sbx secret rm anthropic -f`, then Check now.')
+        await afterCredentialChange(true)
       } else if (job.ok) {
         loadSignIn()
         if (job.kind === 'agent') signedInGoOn()
       }
+    }
+  }
+
+  // afterCredentialChange tries the agent after a sign-in (signedIn) or a key stored on the card. A sandbox keeps the credential
+  // it started with, so one still refused is restarted to use the new one (at once, unless that would stop something running in
+  // it), then tried again.
+  async function afterCredentialChange(signedIn) {
+    await checkSignInNow()
+    if ((state.agentTrial || {}).state === 'works') { if (signedIn) signedInGoOn(); return }
+    if ((state.agentTrial || {}).state === 'refused') await restartForSignIn(false, signedIn)
+  }
+
+  async function restartForSignIn(anyway, signedIn) {
+    const res = await api('/api/signin/restart', { method: 'POST', body: JSON.stringify(anyway ? { anyway: true } : {}) })
+    if (res.status === 409 && Array.isArray(res.body.busy)) {
+      const status = $('signin-status')
+      status.replaceChildren(
+        el('span', { text: 'Anthropic still refuses the agent: this sandbox uses the credential it started with, and restarting it uses the new one. A restart stops ' + res.body.busy.join(', ') + '. ' }),
+        el('button', { type: 'button', class: 'small', text: 'Restart now', onclick: () => restartForSignIn(true, signedIn) }))
+      status.hidden = false
+      return
+    }
+    if (!res.ok) { signInProblem("Couldn't restart the sandbox: " + (res.body.error || 'HTTP ' + res.status)); return }
+    signInProblem('Restarting the sandbox, so that it uses the new sign-in…')
+    await adminJobDone()
+    await checkSignInNow()
+    if ((state.agentTrial || {}).state === 'works') {
+      toast('The sandbox restarted, and the agent answers.')
+      if (signedIn) signedInGoOn()
+    } else {
+      signInProblem('Anthropic still refuses the agent after a restart. If sbx holds an API key, set a working one, or remove it with `sbx secret rm anthropic -f` and sign in, then Check now.')
+    }
+  }
+
+  // adminJobDone waits for the Admin tab's job (a restart) to end: up to its slowest, 7 minutes, looking every 1.5 s.
+  async function adminJobDone() {
+    for (let waited = 0; waited < 7 * 60 * 1000; waited += 1500) {
+      const res = await api('/api/admin')
+      if (res.ok && !(res.body.job && res.body.job.running)) return
+      await new Promise((resolve) => setTimeout(resolve, 1500))
     }
   }
 
