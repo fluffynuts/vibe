@@ -260,3 +260,14 @@ func TestWhichCommandsGetSbxReadyFirst(t *testing.T) {
 		}
 	}
 }
+
+// An expired Docker sign-in, which sbx blames on the network (a Windows VM, restarted), is offered a sign-in too.
+func TestAnSbxWhoseSignInExpiredIsOfferedASignIn(t *testing.T) {
+	expired := "WARN: failed to refresh token and existing token is unusable: token has invalid claims: token is expired\n" +
+		"error: your Docker session could not be refreshed due to a network issue; this should resolve automatically, try again shortly"
+	r := &readiness{looks: []string{expired, "[]"}, signIn: true}
+	r.run()
+	if r.done() != "sign-in" {
+		t.Errorf("did %q, want a sign-in offered", r.done())
+	}
+}

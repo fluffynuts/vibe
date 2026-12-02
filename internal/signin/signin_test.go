@@ -132,3 +132,14 @@ func TestAnAgentVibeCannotCheckIsSaidSo(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 }
+
+// A Docker sign-in whose token has expired and can't be refreshed is signed out, though sbx blames the network (seen on a
+// Windows VM after it was restarted): only `sbx login` mends it, so it is offered.
+func TestAnExpiredDockerTokenIsSignedOut(t *testing.T) {
+	out := "WARN: failed to refresh token and existing token is unusable: token has invalid claims: token is expired\n" +
+		"WARN: failed to refresh token and existing token is unusable: token has invalid claims: token is expired\n" +
+		"error: your Docker session could not be refreshed due to a network issue; this should resolve automatically, try again shortly"
+	if got := Docker(out, errors.New("exit status 1"), false); got.State != SignedOut || got.Detail == "" {
+		t.Fatalf("got %+v, want signed out, saying the sign-in expired", got)
+	}
+}

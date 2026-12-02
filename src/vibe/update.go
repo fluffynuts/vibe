@@ -20,6 +20,7 @@ import (
 	"vibe/internal/running"
 	"vibe/internal/sbxrun"
 	"vibe/internal/settings"
+	"vibe/internal/signin"
 	"vibe/internal/state"
 )
 
@@ -386,7 +387,7 @@ func reportOutOfDate(lay layout.Layout) {
 	defer cancel()
 	inv, err := gatherInventory(ctx, lay)
 	if err != nil {
-		note("couldn't check which sandboxes are out of date (%s) — 'vibe --update-sandboxes' checks, and asks before changing anything", err)
+		note("%s", outOfDateUnchecked(err))
 		return
 	}
 	pending := pendingUpdates(inv)
@@ -400,6 +401,15 @@ func reportOutOfDate(lay layout.Layout) {
 	}
 	note("'vibe --update-sandboxes' brings them up to date now (it lists them and asks first); " +
 		"otherwise each is brought up to date when its next session starts, unless autoUpdate is off")
+}
+
+// outOfDateUnchecked says that which sandboxes are out of date couldn't be checked (err), and what to do: when sbx isn't signed
+// in to Docker (its sign-in expired, which sbx blames on the network), signing it in, not sbx's own words.
+func outOfDateUnchecked(err error) string {
+	if signin.Docker(err.Error(), err, false).State == signin.SignedOut {
+		return "couldn't check which sandboxes are out of date: sbx isn't signed in to Docker (or its sign-in has expired) — run 'sbx login', then 'vibe --update-sandboxes' checks, and asks before changing anything"
+	}
+	return fmt.Sprintf("couldn't check which sandboxes are out of date (%s) — 'vibe --update-sandboxes' checks, and asks before changing anything", err)
 }
 
 // doUpdateSandboxes is --update-sandboxes: every profile in ~/.vibe, then
