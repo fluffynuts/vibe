@@ -285,13 +285,12 @@ func TestReportUpgrades(t *testing.T) {
 	}
 }
 
-// installUpgrades gets sbx clear only for an sbx upgrade (and once it is downloaded); left unclear, sbx is left as it
-// is and vibe still goes ahead.
-func TestInstallUpgradesClearsSbxOnlyForAnSbxUpgrade(t *testing.T) {
+// installUpgrades asks about what runs only for an sbx upgrade, before anything is downloaded (said no to, sbx isn't downloaded
+// at all, and vibe still goes ahead), and gets sbx clear again once it is downloaded, just before it is installed.
+func TestInstallUpgradesAsksBeforeDownloadingSbxAndClearsItBeforeInstalling(t *testing.T) {
 	var steps []string
-	cleared := 0
-	clear := func(ok bool) func() (bool, error) {
-		return func() (bool, error) { cleared++; steps = append(steps, "clear"); return ok, nil }
+	step := func(name string, ok bool) func() (bool, error) {
+		return func() (bool, error) { steps = append(steps, name); return ok, nil }
 	}
 	row := func(name string, sbx bool) pendingUpgrade {
 		return pendingUpgrade{label: name, changesSbx: sbx, download: func(string) (func() error, error) {
@@ -300,23 +299,34 @@ func TestInstallUpgradesClearsSbxOnlyForAnSbxUpgrade(t *testing.T) {
 		}}
 	}
 
-	if err := installUpgrades([]pendingUpgrade{row("vibe", false)}, clear(true)); err != nil || cleared != 0 {
-		t.Errorf("installUpgrades of vibe alone = %v, clearing %d times; want sbx never cleared", err, cleared)
+	if err := installUpgrades([]pendingUpgrade{row("vibe", false)}, step("agree", true), step("clear", true)); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"download vibe", "install vibe"}; !reflect.DeepEqual(steps, want) {
+		t.Errorf("vibe alone: steps = %q, want %q: nothing asked", steps, want)
 	}
 
 	steps = nil
-	if err := installUpgrades([]pendingUpgrade{row("vibe", false), row("sbx", true)}, clear(false)); err != nil {
+	if err := installUpgrades([]pendingUpgrade{row("vibe", false), row("sbx", true)}, step("agree", false), step("clear", true)); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"download vibe", "install vibe", "download sbx", "clear"}; !reflect.DeepEqual(steps, want) {
-		t.Errorf("steps = %q, want %q: vibe installed, sbx downloaded but left, as it isn't clear", steps, want)
+	if want := []string{"agree", "download vibe", "install vibe"}; !reflect.DeepEqual(steps, want) {
+		t.Errorf("said no: steps = %q, want %q: asked first, sbx never downloaded, vibe installed", steps, want)
 	}
 
 	steps = nil
-	if err := installUpgrades([]pendingUpgrade{row("sbx", true)}, clear(true)); err != nil {
+	if err := installUpgrades([]pendingUpgrade{row("sbx", true)}, step("agree", true), step("clear", false)); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"download sbx", "clear", "install sbx"}; !reflect.DeepEqual(steps, want) {
+	if want := []string{"agree", "download sbx", "clear"}; !reflect.DeepEqual(steps, want) {
+		t.Errorf("not clear once downloaded: steps = %q, want %q", steps, want)
+	}
+
+	steps = nil
+	if err := installUpgrades([]pendingUpgrade{row("sbx", true)}, step("agree", true), step("clear", true)); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"agree", "download sbx", "clear", "install sbx"}; !reflect.DeepEqual(steps, want) {
 		t.Errorf("steps = %q, want %q", steps, want)
 	}
 }

@@ -121,10 +121,13 @@ it found without asking.
   it (on macOS and Windows, whichever way you picked). An sbx that `--install-sbx` didn't
   install, such as one from a `.deb`, is left for you to upgrade the way you installed it.
   Upgrading sbx restarts its daemon, which pulls running sandboxes out from under their vibes
-  (and has been seen to hang while they run), so once it is downloaded, vibe lists what is
-  running and offers to stop it all first, as `vibe --stop-all` does. Say no, or run with no
-  terminal, and sbx is left as it is (vibe is still upgraded); with `-f`, they are stopped
-  without asking, but only when there is an sbx upgrade to install.
+  (and has been seen to hang while they run), so before anything is downloaded, vibe lists
+  every sandbox running (vibe's or not) and asks whether to stop them all for it, as
+  `vibe --stop-all` does. Say no, or run with no terminal, and sbx is neither downloaded nor
+  changed (vibe is still upgraded). Say yes and sbx is downloaded, then you're asked again just
+  before it's installed, with what is running then (what started meanwhile pointed out): they're
+  only stopped after that second yes, so they aren't down for the download. With `-f`, they are
+  stopped without asking, but only when there is an sbx upgrade to install.
 
 While a sandbox session runs, vibe makes the same checks in the background. When the session ends,
 it lists anything newer it found and suggests `vibe --upgrade`. It says nothing when everything is up
@@ -137,9 +140,10 @@ release before the installed one of each (for sbx, the stable release before it:
 nightlies) with **nothing selected**, for you to pick what to go back on. Run it again to go back
 another; `vibe --upgrade` offers the newest again whenever you want it.
 
-- It downloads everything you picked first. Then, if any sandbox is running or any vibe is
-  attached to one, it lists them and offers to stop them all, as `vibe --stop-all` does. Say no
-  and sbx is left as it is; vibe is still gone back on, unless a vibe is still running.
+- If any sandbox is running or any vibe is attached to one, it lists them first and asks whether
+  to stop them all, as `vibe --stop-all` does. Say no and sbx is neither downloaded nor gone back
+  on; vibe still is, unless a vibe is still running. Then it downloads what you picked, and asks
+  again, with what is running then, before stopping anything.
   Then it installs. When vibe is one of those picked, it first backs `~/.vibe` up *beside*
   it, as `~/.vibe-backup-<date>_<time>.zip` (the last three are kept; logs and caches are left
   out). Going back on sbx alone leaves `~/.vibe` as it is, so it isn't backed up. A failed
