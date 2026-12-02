@@ -94,3 +94,49 @@ test('a trial that worked says nothing on the Conversation tab', async () => {
     assert.equal(p.$('convo-signin').hidden, true)
   } finally { p.close() }
 })
+
+// A sign-in that finishes is tried at once: the last trial's refusal would otherwise stand, and the page went on to the
+// conversation saying "Signed in" with the refusal still above it (the user, a key in sbx still refused after signing in).
+async function signingIn(found) {
+  const host = { job: { kind: '', running: false, done: false, ok: false, lines: [] } }
+  const p = await openPage({
+    routes: {
+      '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, conversation: true, admin: true, signin: true, signinStart: true,
+        signinTrial: true, agentTrial: { state: 'refused', detail: 'refused' }, attention: {} }),
+      '/api/admin': { state: 'running', info: '' },
+      '/api/signin': () => ({ agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: REFUSED }),
+      '/api/signin/start': (call) => { host.job = { kind: call.body.kind, running: true, done: false, ok: false, lines: [] }; return host.job },
+      '/api/signin/job': () => host.job,
+      '/api/signin/trial': (call) => (call.method === 'POST' ? found : { atStart: true, last: null }),
+      '/api/conversation': { events: [], last: 0, running: false },
+      '/api/log': { entries: [] },
+    },
+    storage: { 'vibe-companion-tab': 'admin' },
+  })
+  await p.settle()
+  await p.click(p.button('Sign in', p.$('signin-agent')))
+  host.job = { kind: 'agent', running: false, done: true, ok: true, lines: [] }
+  await p.every('pollSignInJob')
+  await p.settle()
+  return p
+}
+
+test('a sign-in that leaves the agent refused is said, and the page stays on the card', async () => {
+  const p = await signingIn({ state: 'refused', detail: "Anthropic refused the agent's credentials (401)" })
+  try {
+    assert.equal(p.sent('/api/signin/trial').length, 1, 'the sign-in was not tried')
+    assert.equal(p.$('panel-admin').hidden, false, 'moved to the conversation, though still refused')
+    assert.doesNotMatch(p.$('toast').textContent, /You can prompt the agent now/)
+    assert.match(p.$('signin-status').textContent, /still refuses the agent/)
+    assert.match(p.$('signin-status').textContent, /sbx secret rm anthropic -f/)
+  } finally { p.close() }
+})
+
+test('a sign-in that works goes on to the conversation, as before', async () => {
+  const p = await signingIn({ state: 'works' })
+  try {
+    assert.equal(p.sent('/api/signin/trial').length, 1)
+    assert.equal(p.$('panel-conversation').hidden, false)
+    assert.match(p.$('toast').textContent, /signed in/i)
+  } finally { p.close() }
+})

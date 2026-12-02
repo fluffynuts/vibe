@@ -113,3 +113,11 @@ func TestAStartTriesTheAgentAndSaysWhenItIsRefused(t *testing.T) {
 		t.Fatalf("tried %d times: want none once the profile says not", tried)
 	}
 }
+
+// The card's sign-in opens no tab of its own in the host's browser: sbx's xdg-open is told there is no display, so the
+// address is only the card's to offer.
+func TestTheCardsSignInOpensNoBrowserTab(t *testing.T) {
+	if !strings.HasPrefix(agentLoginCommand, "SBX_NO_DISPLAY=1 ") || !strings.HasSuffix(agentLoginCommand, "claude auth login") {
+		t.Fatalf("the agent's sign-in is %q", agentLoginCommand)
+	}
+}

@@ -4232,14 +4232,25 @@
     showSignInJob(job)
     if (job.done) {
       signInShown.watching = false
-      if (job.ok) {
+      if (job.ok && job.kind === 'agent' && state.signinTrial) {
+        // Tried at once: a sign-in can finish and still leave the agent refused (a key sbx holds is used before it), and the
+        // last trial's refusal would otherwise stand.
+        await checkSignInNow()
+        const found = (state.agentTrial || {}).state
+        if (found === 'works') signedInGoOn()
+        else if (found === 'refused') signInProblem('Signed in, but Anthropic still refuses the agent. If sbx holds an API key, it may be used before your sign-in: set a working one, or remove it with `sbx secret rm anthropic -f`, then Check now.')
+      } else if (job.ok) {
         loadSignIn()
-        // Signed in, the next thing is to prompt the agent, which isn't obvious to someone new: go there, if still here.
-        if (job.kind === 'agent' && state.tab === 'admin' && state.conversation) {
-          toast('Signed in. You can prompt the agent now.')
-          select('conversation')
-        }
+        if (job.kind === 'agent') signedInGoOn()
       }
+    }
+  }
+
+  // Signed in, the next thing is to prompt the agent, which isn't obvious to someone new: go there, if still here.
+  function signedInGoOn() {
+    if (state.tab === 'admin' && state.conversation) {
+      toast('Signed in. You can prompt the agent now.')
+      select('conversation')
     }
   }
 
