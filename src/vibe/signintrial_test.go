@@ -175,3 +175,10 @@ func TestAStartUpAgainTriesTheAgentOnlyIfTheLastTrialDidNotWork(t *testing.T) {
 		t.Errorf("last worked: tried %d times, want none", tried)
 	}
 }
+
+// A shell open into the sandbox (vibe -c) is cut off by a restart: the restart for a new sign-in names it, and waits to be told.
+func TestAShellInTheSandboxIsNamedAsWhatARestartWouldStop(t *testing.T) {
+	if got := openShells([]int{4242}); len(got) != 1 || got[0] != "a shell in the sandbox (vibe -c, PID 4242)" {
+		t.Fatalf("got %q", got)
+	}
+}

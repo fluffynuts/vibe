@@ -110,7 +110,9 @@ func signInTrialFor(name, agent, target string, kept profileChoice) *companion.S
 		Last:       func() (signin.Trial, bool) { return trials.of(name) },
 		AtStart:    kept.checkSignInAtStart,
 		SetAtStart: kept.setCheckSignInAtStart,
-		Busy:       func() []string { return terminalSessions(running.Claims(kept.lay.Home, target), os.Getpid()) },
+		Busy: func() []string {
+			return append(terminalSessions(running.Claims(kept.lay.Home, target), os.Getpid()), openShells(running.Shells(kept.lay.Home, target))...)
+		},
 	}
 }
 
@@ -164,4 +166,13 @@ func trySignInAtStart(name string, kept profileChoice, try func(context.Context)
 	case signin.TrialSignedOut:
 		noteWarning("WARNING: sandbox '%s''s agent isn't signed in, so prompts from the page will fail: sign in from the page's Admin tab", name)
 	}
+}
+
+// openShells names the shells open into the sandbox (vibe -c, by PID), which a restart would cut off.
+func openShells(pids []int) []string {
+	var shells []string
+	for _, pid := range pids {
+		shells = append(shells, fmt.Sprintf("a shell in the sandbox (vibe -c, PID %d)", pid))
+	}
+	return shells
 }

@@ -453,7 +453,7 @@ func run(argv []string) error {
 	case args.Cancel:
 		return doCancel(vibeHome, target)
 	case args.Ssh:
-		return doSsh(name, target)
+		return doSsh(vibeHome, name, target)
 	case args.Info:
 		return doInfo(lay, args, name, target)
 	case args.GitToken:

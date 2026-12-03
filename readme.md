@@ -872,7 +872,7 @@ didn't work: a refused key costs nothing to try, and one that works would cost t
 `user-preferences.yaml`). **Check now** tries again, as does storing a new key, and signing in from the card. A sandbox
 keeps the credential it started with: signing in replaces sbx's (a key becomes your subscription), but a running sandbox goes
 on with the old one. So a credential still refused after a sign-in or a new key restarts the sandbox, then tries again; when
-that would stop something (work the agent left running, a terminal session in it) the card says what, with **Restart now**. A prompt that meets a refused key mid-turn
+that would stop something (work the agent left running, a terminal session, a shell opened with `vibe -c`) the card says what, with **Restart now**. A prompt that meets a refused key mid-turn
 (Claude retries one for minutes) is stopped at the first refusal, and the Conversation tab says why and what to do.
 
 When sbx has been signed out of Docker (`sbx logout` does it, and stops your sandboxes), a sandbox sbx has stopped can't be
