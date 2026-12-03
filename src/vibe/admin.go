@@ -211,6 +211,15 @@ func (a *companionAdmin) do(ctx context.Context, action companion.AdminAction) e
 		stoppedOnPurpose.Store(true)
 		note("stopped '%s' — start it again from this page, or with 'vibe' in its folder", a.name)
 		return nil
+	case companion.AdminRestart:
+		// A sandbox keeps the credential it started with: one sbx was given since (a sign-in, a key) is only used after this.
+		hold.begin()
+		note("restarting sandbox '%s', so that it uses the sign-in sbx has now", a.name)
+		if err := sbxrun.StopQuiet(ctx, a.name); err != nil {
+			a.settle()
+			return err
+		}
+		return a.start(ctx)
 	case companion.AdminReInit:
 		return a.rebuild(ctx, func() error { return nil })
 	case companion.AdminReCompose:

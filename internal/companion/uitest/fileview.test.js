@@ -9,7 +9,7 @@ const said = (seq, text) => ({ seq, kind: 'agent', agent: { type: 'assistant', m
 
 // filePage is a page whose conversation holds what the agent said, and whose host has files: path -> text, or a
 // { status, body } refusal.
-async function filePage(text, { files = {}, viewFiles = true, alsoListed = [], checkFails = false } = {}) {
+async function filePage(text, { files = {}, viewFiles = true, alsoListed = [], checkFails = false, found = {} } = {}) {
   const events = [{ seq: 1, kind: 'user', text: 'hi' }, said(2, text)]
   const routes = {
     '/api/state': { sandbox: 'box', sandboxTabs: true, conversation: true, viewFiles, attention: {} },
@@ -21,7 +21,7 @@ async function filePage(text, { files = {}, viewFiles = true, alsoListed = [], c
     '/api/workspace-files': (call) => {
       if (checkFails) return { status: 500, body: { error: 'boom' } }
       const asked = new URLSearchParams(call.query).getAll('path')
-      return { files: asked.filter((a) => a in files || alsoListed.includes(a)) }
+      return { files: asked.filter((a) => a in files || alsoListed.includes(a)), found: Object.fromEntries(asked.filter((a) => a in found).map((a) => [a, found[a]])) }
     },
     '/api/workspace-file': (call) => {
       const path = new URLSearchParams(call.query).get('path')
@@ -640,3 +640,28 @@ for (const path of ['src/empty.go', 'docs/empty.md']) {
     } finally { p.close() }
   })
 }
+
+// An agent names the second of two files in one folder by its name alone: the host finds the one file of that name, and it is
+// a button like the first, showing what was written, opening the file where it is.
+test('a file named without its folder, found by the host, is a button that opens it where it is', async () => {
+  const p = await filePage('`local-tasks/update-version.ts` and `update-info.ts` are TypeScript.', {
+    files: { 'local-tasks/update-version.ts': 'a', 'local-tasks/update-info.ts': 'the info' },
+    found: { 'update-info.ts': 'local-tasks/update-info.ts' },
+  })
+  try {
+    assert.deepEqual(refs(p), ['local-tasks/update-version.ts', 'update-info.ts'])
+    const bare = Array.from(p.$('convo-log').querySelectorAll('button.file-ref')).find((b) => b.textContent === 'update-info.ts')
+    assert.equal(bare.title, 'Show local-tasks/update-info.ts')
+    bare.click()
+    await p.settle()
+    const opened = p.calls.filter((c) => c.path === '/api/workspace-file').map((c) => new URLSearchParams(c.query).get('path'))
+    assert.deepEqual(opened, ['local-tasks/update-info.ts'])
+  } finally { p.close() }
+})
+
+test('a name the host finds no one file for stays as written', async () => {
+  const p = await filePage('`app.ts` is in two places.', { files: { 'src/app.ts': 'a', 'lib/app.ts': 'b' } })
+  try {
+    assert.deepEqual(refs(p), [])
+  } finally { p.close() }
+})

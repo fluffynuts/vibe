@@ -45,7 +45,7 @@ func startsAVM(args cliargs.Args) bool {
 func pageActionStartsAVM(kind string) bool {
 	switch kind {
 	// ManageStart and ManageRecompose are AdminStart and AdminReCompose.
-	case companion.AdminStart, companion.AdminReInit, companion.AdminReCompose, companion.AdminRestore,
+	case companion.AdminStart, companion.AdminRestart, companion.AdminReInit, companion.AdminReCompose, companion.AdminRestore,
 		companion.ManageRebuild, companion.ManageUpdate:
 		return true
 	}

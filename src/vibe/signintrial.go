@@ -1,0 +1,167 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"vibe/internal/companion"
+	"vibe/internal/running"
+	"vibe/internal/sbxrun"
+	"vibe/internal/signin"
+	"vibe/internal/userprefs"
+)
+
+// trialWithin bounds a trial of the agent's sign-in: one that hasn't answered by then is said not to have, never taken as
+// working. A variable for tests.
+var trialWithin = 90 * time.Second
+
+// trialPrompt is the trial: the least a turn can be, on the cheapest model, kept out of the agent's sessions (and so out of the
+// conversation and its history). stream-json is what says a refused key as it is retried; it needs --verbose with --print.
+const trialPrompt = "claude --print --no-session-persistence --model haiku --output-format stream-json --verbose 'Reply with OK'"
+
+// trySignIn tries the sandbox's agent with a tiny prompt, run as the agent would run a turn, through sbx: what `claude auth
+// status` can't say, whether Anthropic takes the credential. What it found is kept for the Sign-in card.
+func trySignIn(ctx context.Context, name string) signin.Trial {
+	return tryWith(ctx, name, func(ctx context.Context, onLine func([]byte)) error {
+		return sbxrun.ExecStream(ctx, name, "", nil, onLine, asAgent(trialPrompt)...)
+	})
+}
+
+// tryWith is trySignIn running the trial with run: recorded as checking while it runs (the card says so, rather than what
+// claude auth status said), then as what it found.
+func tryWith(ctx context.Context, name string, run func(ctx context.Context, onLine func([]byte)) error) signin.Trial {
+	trials.record(name, signin.Trial{State: signin.TrialChecking})
+	t := runTrial(ctx, run)
+	trials.record(name, t)
+	return t
+}
+
+// runTrial runs a trial with run, ending it as soon as its output tells the outcome (Claude retries a refused key for minutes),
+// or at trialWithin.
+func runTrial(ctx context.Context, run func(ctx context.Context, onLine func([]byte)) error) signin.Trial {
+	ctx, cancel := context.WithTimeout(ctx, trialWithin)
+	defer cancel()
+	var mu sync.Mutex
+	var told *signin.Trial
+	err := run(ctx, func(line []byte) {
+		mu.Lock()
+		defer mu.Unlock()
+		if told != nil {
+			return
+		}
+		if t, done := signin.TrialLine(line); done {
+			told = &t
+			cancel()
+		}
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	switch {
+	case told != nil:
+		return *told
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return signin.Trial{State: signin.TrialUnknown, Detail: "the agent didn't answer within " + trialWithin.String()}
+	case err != nil:
+		why, _, _ := strings.Cut(strings.TrimSpace(err.Error()), "\n")
+		return signin.Trial{State: signin.TrialUnknown, Detail: "the check couldn't be run: " + why}
+	}
+	return signin.TrialUnanswered
+}
+
+// trialRecord is the last trial of each sandbox's agent this vibe made.
+type trialRecord struct {
+	mu   sync.Mutex
+	last map[string]signin.Trial
+}
+
+var trials = &trialRecord{last: map[string]signin.Trial{}}
+
+func (r *trialRecord) record(name string, t signin.Trial) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.last[name] = t
+}
+
+func (r *trialRecord) of(name string) (signin.Trial, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t, ok := r.last[name]
+	return t, ok
+}
+
+func (r *trialRecord) forget(name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.last, name)
+}
+
+// signInTrialFor is the Sign-in card's trial of the sandbox's agent: only Claude's can be tried.
+func signInTrialFor(name, agent, target string, kept profileChoice) *companion.SignInTrial {
+	if agent != "claude" {
+		return nil
+	}
+	return &companion.SignInTrial{
+		Run:        func(ctx context.Context) signin.Trial { return trySignIn(ctx, name) },
+		Last:       func() (signin.Trial, bool) { return trials.of(name) },
+		AtStart:    kept.checkSignInAtStart,
+		SetAtStart: kept.setCheckSignInAtStart,
+		Busy:       func() []string { return terminalSessions(running.Claims(kept.lay.Home, target), os.Getpid()) },
+	}
+}
+
+// terminalSessions are the vibes in the folder other than this one (self) with a terminal on the sandbox, which a restart
+// would stop under the user: not a headless one, nor one holding the folder for a piece of work.
+func terminalSessions(claims []running.Claim, self int) []string {
+	var sessions []string
+	for _, c := range claims {
+		if c.PID != self && !c.Headless && c.Work == "" {
+			sessions = append(sessions, fmt.Sprintf("a terminal session (vibe, PID %d)", c.PID))
+		}
+	}
+	return sessions
+}
+
+// checkSignInAtStart is whether the profile's sandboxes have their agent tried at each start: yes, unless it says not.
+func (p profileChoice) checkSignInAtStart() (bool, error) {
+	prefs, err := userprefs.Load(p.dir())
+	if err != nil || prefs.CheckSignIn == nil {
+		return true, err
+	}
+	return *prefs.CheckSignIn, nil
+}
+
+func (p profileChoice) setCheckSignInAtStart(on bool) error {
+	if err := p.writable(); err != nil {
+		return err
+	}
+	return userprefs.Update(p.dir(), func(u *userprefs.Prefs) { u.CheckSignIn = &on })
+}
+
+// trySignInAtStart tries the sandbox's agent with try, as a start does unless the profile says not, and says in vibe's log what
+// is wrong: a refused credential or a missing sign-in fails every prompt from the page, which would otherwise only show its
+// dots. One that works, or can't be told, says nothing here (the Sign-in card says it).
+//
+// The start-up runs again each time the sandbox is found stopped and started (sbx stops an idle one, and the page wakes it):
+// an agent whose last trial worked isn't tried again then, as a trial that answers costs tokens each time; one refused, or
+// not tried by this vibe yet, is (a refusal costs none, and trying again is how a mended key is found). A credential that
+// fails later is caught by the turn it fails (see the conversation's refused), and Check now tries it whenever asked.
+func trySignInAtStart(name string, kept profileChoice, try func(context.Context) signin.Trial) {
+	if on, err := kept.checkSignInAtStart(); err != nil || !on {
+		return
+	}
+	if last, ok := trials.of(name); ok && last.State == signin.TrialWorks {
+		return
+	}
+	switch t := try(context.Background()); t.State {
+	case signin.TrialRefused:
+		noteWarning("WARNING: sandbox '%s''s agent can't answer: %s", name, t.Detail)
+		note("  if sbx holds an API key for it, set a working one (the page's Admin tab, Sign-in), or remove it with 'sbx secret rm anthropic -f' and sign in")
+	case signin.TrialSignedOut:
+		noteWarning("WARNING: sandbox '%s''s agent isn't signed in, so prompts from the page will fail: sign in from the page's Admin tab", name)
+	}
+}

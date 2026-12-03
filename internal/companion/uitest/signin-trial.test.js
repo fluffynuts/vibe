@@ -1,0 +1,298 @@
+// Trying the agent's sign-in with a tiny prompt: `claude auth status` only says a credential is set; a trial says whether
+// Anthropic takes it. The card shows what it found, Check now runs one, a checkbox says whether a start runs one, and the
+// Conversation tab warns of a refusal found at start, from the page's state (no sbx asked).
+'use strict'
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { openPage } = require('./page.js')
+
+const SIGNED_IN = { state: 'signed-in', detail: 'API key', manual: ['do this'] }
+const REFUSED = { state: 'refused', detail: "Anthropic refused the agent's credentials (401)", manual: ['do this'] }
+
+async function pageWith({ tab = 'admin', agentTrial = null, part = SIGNED_IN, atStart = true, found = { state: 'works' } } = {}) {
+  const trial = { atStart }
+  const p = await openPage({
+    routes: {
+      '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, conversation: true, admin: true, signin: true, signinStart: true, signinKey: true,
+        signinTrial: true, agentTrial, attention: {} }),
+      '/api/admin': { state: 'running', info: '' },
+      '/api/signin': () => ({ agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: part }),
+      '/api/signin/job': { kind: '', lines: [] },
+      '/api/signin/trial': (call) => (call.method === 'POST' ? found : { atStart: trial.atStart, last: agentTrial }),
+      '/api/signin/trial/at-start': (call) => { trial.atStart = call.body.on; return { atStart: trial.atStart } },
+      '/api/signin/apikey': { set: true },
+      '/api/conversation': { events: [], last: 0, running: false },
+      '/api/log': { entries: [] },
+    },
+    storage: { 'vibe-companion-tab': tab },
+  })
+  await p.settle()
+  return { p, trial }
+}
+
+const agentRow = (p) => p.$('signin-agent')
+
+test('a refused credential is said on the card, with a way to sign in again', async () => {
+  const { p } = await pageWith({ part: REFUSED })
+  try {
+    assert.match(agentRow(p).querySelector('.pill').textContent, /refused/i)
+    assert.match(agentRow(p).querySelector('.pill').className, /bad/)
+    assert.ok(p.button('Sign in', agentRow(p)), 'no Sign in button for a refused credential')
+  } finally { p.close() }
+})
+
+test('Check now tries the agent, then reads the card again', async () => {
+  const { p } = await pageWith()
+  try {
+    const before = p.calls.filter((c) => c.path === '/api/signin').length
+    p.$('signin-check').click()
+    await p.settle()
+    assert.equal(p.sent('/api/signin/trial').length, 1, 'no trial run')
+    assert.ok(p.calls.filter((c) => c.path === '/api/signin').length > before, 'the card was not read again')
+  } finally { p.close() }
+})
+
+test('the card has a checkbox, on by default, for trying the agent at each start, and it is kept', async () => {
+  const { p, trial } = await pageWith()
+  try {
+    const box = agentRow(p).querySelector('input[type=checkbox]')
+    assert.ok(box, 'no checkbox')
+    assert.equal(box.checked, true)
+    assert.match(box.closest('label').textContent, /each time vibe starts/i)
+    box.click()
+    await p.settle()
+    assert.deepEqual(p.posted('/api/signin/trial/at-start'), [{ on: false }])
+    assert.equal(trial.atStart, false)
+  } finally { p.close() }
+})
+
+test('a key just stored is tried', async () => {
+  const { p } = await pageWith()
+  try {
+    const input = agentRow(p).querySelector('input[type=password]')
+    input.value = 'sk-ant-new'
+    p.button('Use this key', agentRow(p)).click()
+    await p.settle()
+    await p.confirm(true)
+    await p.settle()
+    assert.equal(p.sent('/api/signin/trial').length, 1, 'the new key was not tried')
+  } finally { p.close() }
+})
+
+// claude auth status says signed in (a key is set): the trial in the page's state is what knows better.
+test("a refusal found at start is said on the Conversation tab, though the card's reading says signed in", async () => {
+  const { p } = await pageWith({ tab: 'conversation', part: SIGNED_IN, agentTrial: { state: 'refused', detail: "Anthropic refused the agent's credentials (401)" } })
+  try {
+    assert.equal(p.$('convo-signin').hidden, false)
+    assert.match(p.$('convo-signin-text').textContent, /refused/)
+  } finally { p.close() }
+})
+
+test('a trial that worked says nothing on the Conversation tab', async () => {
+  const { p } = await pageWith({ tab: 'conversation', agentTrial: { state: 'works' } })
+  try {
+    assert.equal(p.$('convo-signin').hidden, true)
+  } finally { p.close() }
+})
+
+// signingInThen is signingIn with a host that answers a restart as restart says, and tries as found (in turn, per try).
+async function signingInThen({ restart, found }) {
+  const host = { job: { kind: '', running: false, done: false, ok: false, lines: [] }, tries: 0, restarts: [] }
+  const p = await openPage({
+    routes: {
+      '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, conversation: true, admin: true, signin: true, signinStart: true,
+        signinTrial: true, agentTrial: { state: 'refused', detail: 'refused' }, attention: {} }),
+      '/api/admin': { state: 'running', info: '', job: { kind: 'restart', running: false } },
+      '/api/signin': () => ({ agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: REFUSED }),
+      '/api/signin/start': (call) => { host.job = { kind: call.body.kind, running: true, done: false, ok: false, lines: [] }; return host.job },
+      '/api/signin/job': () => host.job,
+      '/api/signin/trial': (call) => (call.method === 'POST' ? found[Math.min(host.tries++, found.length - 1)] : { atStart: true, last: null }),
+      '/api/signin/restart': (call) => { host.restarts.push(call.body); return restart(call.body) },
+      '/api/conversation': { events: [], last: 0, running: false },
+      '/api/log': { entries: [] },
+    },
+    storage: { 'vibe-companion-tab': 'admin' },
+  })
+  await p.settle()
+  await p.click(p.button('Sign in', p.$('signin-agent')))
+  host.job = { kind: 'agent', running: false, done: true, ok: true, lines: [] }
+  await p.every('pollSignInJob')
+  await p.settle()
+  p.host = host
+  return p
+}
+
+const REFUSED_TRY = { state: 'refused', detail: "Anthropic refused the agent's credentials (401)" }
+
+// A sandbox keeps the credential it started with (the user: signed in on the card, still refused until the sandbox was stopped
+// and started): one still refused after a sign-in is restarted, and tried again.
+test('a sign-in still refused restarts the sandbox, then tries again and goes on', async () => {
+  const p = await signingInThen({ restart: () => ({ restarting: true }), found: [REFUSED_TRY, { state: 'works' }] })
+  try {
+    assert.deepEqual(p.host.restarts, [{}])
+    assert.equal(p.sent('/api/signin/trial').length, 2, 'not tried again after the restart')
+    assert.equal(p.$('panel-conversation').hidden, false)
+  } finally { p.close() }
+})
+
+test('a restart that would stop something says what, and waits for Restart now', async () => {
+  const p = await signingInThen({
+    restart: (body) => (body.anyway ? { restarting: true } : { status: 409, body: { error: 'restarting the sandbox would stop what is running in it', busy: ['a terminal session (vibe, PID 42)'] } }),
+    found: [REFUSED_TRY, { state: 'works' }],
+  })
+  try {
+    assert.match(p.$('signin-status').textContent, /a terminal session \(vibe, PID 42\)/)
+    const now = p.button('Restart now', p.$('signin-status'))
+    assert.ok(now, 'no Restart now')
+    now.click()
+    await p.settle()
+    assert.deepEqual(p.host.restarts, [{}, { anyway: true }])
+    assert.equal(p.$('panel-conversation').hidden, false)
+  } finally { p.close() }
+})
+
+// A sign-in is tried at once: the last trial's refusal would otherwise stand, and the page went on to the
+// conversation saying "Signed in" with the refusal still above it (the user, a key in sbx still refused after signing in).
+async function signingIn(found) {
+  const host = { job: { kind: '', running: false, done: false, ok: false, lines: [] } }
+  const p = await openPage({
+    routes: {
+      '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, conversation: true, admin: true, signin: true, signinStart: true,
+        signinTrial: true, agentTrial: { state: 'refused', detail: 'refused' }, attention: {} }),
+      '/api/admin': { state: 'running', info: '' },
+      '/api/signin': () => ({ agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: REFUSED }),
+      '/api/signin/start': (call) => { host.job = { kind: call.body.kind, running: true, done: false, ok: false, lines: [] }; return host.job },
+      '/api/signin/job': () => host.job,
+      '/api/signin/trial': (call) => (call.method === 'POST' ? found : { atStart: true, last: null }),
+      '/api/conversation': { events: [], last: 0, running: false },
+      '/api/log': { entries: [] },
+    },
+    storage: { 'vibe-companion-tab': 'admin' },
+  })
+  await p.settle()
+  await p.click(p.button('Sign in', p.$('signin-agent')))
+  host.job = { kind: 'agent', running: false, done: true, ok: true, lines: [] }
+  await p.every('pollSignInJob')
+  await p.settle()
+  return p
+}
+
+// Still refused once the sandbox has restarted (its host here takes the restart): the page stays on the card, and says why.
+test('a sign-in that leaves the agent refused, after a restart too, is said, and the page stays on the card', async () => {
+  const p = await signingIn({ state: 'refused', detail: "Anthropic refused the agent's credentials (401)" })
+  try {
+    assert.equal(p.sent('/api/signin/trial').length, 2, 'not tried after the sign-in and again after the restart')
+    assert.equal(p.$('panel-admin').hidden, false, 'moved to the conversation, though still refused')
+    assert.doesNotMatch(p.$('toast').textContent, /You can prompt the agent now/)
+    assert.match(p.$('signin-status').textContent, /still refuses the agent/)
+    assert.match(p.$('signin-status').textContent, /sbx secret rm anthropic -f/)
+  } finally { p.close() }
+})
+
+test('a sign-in that works goes on to the conversation, as before', async () => {
+  const p = await signingIn({ state: 'works' })
+  try {
+    assert.equal(p.sent('/api/signin/trial').length, 1)
+    assert.equal(p.$('panel-conversation').hidden, false)
+    assert.match(p.$('toast').textContent, /signed in/i)
+  } finally { p.close() }
+})
+
+// The card is read when the page opens, often before the start's trial has answered (it takes seconds): the trial's answer,
+// in the page's state, has the card read again, so it doesn't go on saying "Signed in" while the Conversation tab warns (the
+// user, a rubbish key set and the sandbox restarted).
+test('a trial that answers after the card was read has the card read again', async () => {
+  const host = { trial: null, part: SIGNED_IN }
+  const p = await openPage({
+    routes: {
+      '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, conversation: true, admin: true, signin: true, signinStart: true,
+        signinTrial: true, agentTrial: host.trial, attention: {} }),
+      '/api/admin': { state: 'running', info: '' },
+      '/api/signin': () => ({ agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: host.part }),
+      '/api/signin/job': { kind: '', lines: [] },
+      '/api/signin/trial': (call) => (call.method === 'POST' ? host.trial : { atStart: true, last: host.trial }),
+      '/api/conversation': { events: [], last: 0, running: false },
+      '/api/log': { entries: [] },
+    },
+    storage: { 'vibe-companion-tab': 'admin' },
+  })
+  try {
+    await p.settle()
+    assert.match(agentRow(p).querySelector('.pill').textContent, /signed in/i)
+    host.trial = { state: 'refused', detail: "Anthropic refused the agent's credentials (401)" }
+    host.part = REFUSED
+    await p.every('tick')
+    await p.settle()
+    assert.match(agentRow(p).querySelector('.pill').textContent, /refused/i)
+    const asked = p.calls.filter((c) => c.path === '/api/signin').length
+    await p.every('tick')
+    await p.settle()
+    assert.equal(p.calls.filter((c) => c.path === '/api/signin').length, asked, 'read again with no new trial: each read asks sbx')
+  } finally { p.close() }
+})
+
+// While the start's trial runs, the card says Checking…, not what claude auth status said before it: then its answer.
+test('the card says Checking… while a trial runs, then what it found', async () => {
+  const host = { trial: { state: 'checking' }, part: { state: 'checking', detail: 'trying the agent with a tiny prompt…', manual: [] } }
+  const p = await openPage({
+    routes: {
+      '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, conversation: true, admin: true, signin: true, signinStart: true,
+        signinTrial: true, agentTrial: host.trial, attention: {} }),
+      '/api/admin': { state: 'running', info: '' },
+      '/api/signin': () => ({ agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: host.part }),
+      '/api/signin/job': { kind: '', lines: [] },
+      '/api/signin/trial': () => ({ atStart: true, last: host.trial }),
+      '/api/conversation': { events: [], last: 0, running: false },
+      '/api/log': { entries: [] },
+    },
+    storage: { 'vibe-companion-tab': 'admin' },
+  })
+  try {
+    await p.settle()
+    assert.match(agentRow(p).querySelector('.pill').textContent, /checking/i)
+    assert.equal(p.$('convo-signin').hidden, true, 'a trial under way is no warning')
+    host.trial = { state: 'refused', detail: 'refused' }
+    host.part = REFUSED
+    await p.every('tick')
+    await p.settle()
+    assert.match(agentRow(p).querySelector('.pill').textContent, /refused/i)
+  } finally { p.close() }
+})
+
+// The card's first read takes seconds (it asks sbx): a trial answer that comes while it is under way is read again once it
+// ends, not dropped, or the card goes on saying what was so before it (the user: Signed in, while the Conversation tab warned).
+test('a trial answer that comes while the card is being read is read again after', async () => {
+  const host = { trial: null, part: SIGNED_IN, hold: null }
+  const p = await openPage({
+    routes: {
+      '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, conversation: true, admin: true, signin: true, signinStart: true,
+        signinTrial: true, agentTrial: host.trial, attention: {} }),
+      '/api/admin': { state: 'running', info: '' },
+      // The answer is what was so as the read began; a held one comes when the test lets it, as sbx's take seconds.
+      '/api/signin': () => {
+        const answer = { agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: host.part }
+        return host.hold ? host.hold.then(() => answer) : answer
+      },
+      '/api/signin/job': { kind: '', lines: [] },
+      '/api/signin/trial': () => ({ atStart: true, last: host.trial }),
+      '/api/conversation': { events: [], last: 0, running: false },
+      '/api/log': { entries: [] },
+    },
+    storage: { 'vibe-companion-tab': 'admin' },
+  })
+  try {
+    await p.settle()
+    let release
+    host.hold = new Promise((resolve) => { release = resolve })
+    p.$('signin-check').click()
+    for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve))
+    // The trial answers while that read is under way: the poll brings it.
+    host.trial = { state: 'refused', detail: 'refused' }
+    host.part = REFUSED
+    host.hold = null
+    await p.kick('tick')
+    release()
+    await p.settle()
+    assert.match(agentRow(p).querySelector('.pill').textContent, /refused/i)
+  } finally { p.close() }
+})

@@ -740,3 +740,18 @@ func TestASandboxBuiltBeforeKitsWereVersion3SaysSo(t *testing.T) {
 		t.Errorf("why = %q, %v; want it to say it was built before version 3 kits", why, err)
 	}
 }
+
+// After an install, a check that failed for want of sbx's sign-in says so, and what to do, not sbx's own words (which blame the
+// network for an expired token, and repeat its warnings).
+func TestAnInstallsCheckThatFailedForWantOfASignInSaysSo(t *testing.T) {
+	err := errors.New("sbx ls --json: exit status 1: WARN: failed to refresh token and existing token is unusable: token has invalid claims: token is expired\n" +
+		"error: your Docker session could not be refreshed due to a network issue; this should resolve automatically, try again shortly")
+	said := outOfDateUnchecked(err)
+	if !strings.Contains(said, "sbx login") || strings.Contains(said, "network issue") || strings.Contains(said, "WARN") {
+		t.Fatalf("said %q", said)
+	}
+	other := outOfDateUnchecked(errors.New("sbx ls broke"))
+	if !strings.Contains(other, "sbx ls broke") {
+		t.Fatalf("another failure: said %q", other)
+	}
+}

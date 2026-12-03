@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"vibe"
@@ -102,16 +103,31 @@ func doUpgrade(vibeHome string, force bool, strategyValue string) error {
 	if err != nil {
 		return err
 	}
-	return installUpgrades(chosen, func() (bool, error) {
-		return clearToChange(realRunningWork(vibeHome), "Docker SBX", force, interactive())
+	w := realRunningWork(vibeHome)
+	var agreed map[string]bool
+	return installUpgrades(chosen, func() (ok bool, err error) {
+		agreed, ok, err = agreeToChange(w, "Docker SBX", force, interactive())
+		return ok, err
+	}, func() (bool, error) {
+		return clearToChange(w, "Docker SBX", agreed, force, interactive())
 	})
 }
 
-// installUpgrades downloads and installs each of chosen in turn, going on
-// past one that fails. One that changes Docker SBX is downloaded, then only
-// installed once clear says sbx is clear to change; left as it is otherwise.
-func installUpgrades(chosen []pendingUpgrade, clear func() (bool, error)) error {
+// installUpgrades downloads and installs each of chosen in turn, going on past one that fails. When one changes Docker SBX,
+// agree is asked first, before anything is downloaded: said no to, sbx is neither downloaded nor changed. clear is asked once
+// sbx is downloaded, just before it is installed (something may have started during the download): said no to, it is left
+// as it is.
+func installUpgrades(chosen []pendingUpgrade, agree, clear func() (bool, error)) error {
 	var errs []error
+	if slices.ContainsFunc(chosen, func(u pendingUpgrade) bool { return u.changesSbx }) {
+		ok, err := agree()
+		if err != nil {
+			errs = append(errs, fmt.Errorf("Docker SBX left as it is: %w", err))
+		}
+		if err != nil || !ok {
+			chosen = slices.DeleteFunc(slices.Clone(chosen), func(u pendingUpgrade) bool { return u.changesSbx })
+		}
+	}
 	for _, u := range chosen {
 		err := downloadAndInstall(pendingUpgrade{label: u.label, download: func(dir string) (func() error, error) {
 			install, err := u.download(dir)

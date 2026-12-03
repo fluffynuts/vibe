@@ -202,8 +202,8 @@ func TestApplyDowngradesStopsWhatRunsOnceAskedFirst(t *testing.T) {
 	if !reflect.DeepEqual(f.stopped, []string{"a"}) || !reflect.DeepEqual(steps, []string{"download vibe", "install vibe", "install sbx"}) {
 		t.Errorf("stopped %q, steps %q; want a stopped, then both installed", f.stopped, steps)
 	}
-	if len(f.asked) != 1 || !strings.Contains(f.asked[0], "Stop them all") {
-		t.Errorf("asked %q", f.asked)
+	if len(f.asked) != 2 || !strings.Contains(f.asked[0], "stop them all just before") || !strings.Contains(f.asked[1], "Stop them now") {
+		t.Errorf("asked %q; want asked before the download, and again before the install", f.asked)
 	}
 }
 

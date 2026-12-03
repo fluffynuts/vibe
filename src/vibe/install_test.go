@@ -554,3 +554,44 @@ func TestWhatInstallBinaryDoesWithWhatIsInstalled(t *testing.T) {
 		}
 	}
 }
+
+// answersReplacingRelease stands in for the question of whether a development build replaces an installed release.
+func answersReplacingRelease(t *testing.T, yes bool) *int {
+	t.Helper()
+	asked := new(int)
+	was := confirmReplaceRelease
+	confirmReplaceRelease = func(installed, dest string) bool { *asked++; return yes }
+	t.Cleanup(func() { confirmReplaceRelease = was })
+	return asked
+}
+
+// A tester unpacking a development build wants it installed, but the release it would replace is lost: they are asked, and
+// told how to get the release back.
+func TestADevelopmentBuildReplacesAnInstalledReleaseWhenTheUserSaysSo(t *testing.T) {
+	asBuild(t, "")
+	installedSays(t, "vibe 0.1.271")
+	asked := answersReplacingRelease(t, true)
+	dest := installedBinaryOf(t, "the release\n")
+	if err := installBinary(); err != nil {
+		t.Fatal(err)
+	}
+	if *asked != 1 {
+		t.Fatalf("asked %d times", *asked)
+	}
+	if data, _ := os.ReadFile(dest); string(data) == "the release\n" {
+		t.Error("told to replace the release, it was left")
+	}
+}
+
+func TestADevelopmentBuildLeavesAnInstalledReleaseWhenTheUserSaysNot(t *testing.T) {
+	asBuild(t, "")
+	installedSays(t, "vibe 0.1.271")
+	asked := answersReplacingRelease(t, false)
+	dest := installedBinaryOf(t, "the release\n")
+	if err := installBinary(); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(dest); *asked != 1 || string(data) != "the release\n" {
+		t.Errorf("asked %d times; the release was replaced: %v", *asked, string(data) != "the release\n")
+	}
+}

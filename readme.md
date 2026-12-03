@@ -99,6 +99,9 @@ with a zip per platform, each for x86-64 and ARM: `vibe-linux-amd64.zip`,
 change between releases, so `https://github.com/fluffynuts/vibe/releases/latest/download/<name>`
 always gets the newest. To install by hand, unzip it anywhere and run `vibe --install` from the
 folder it makes. The binary reads its bundle from beside itself, so keep the folder together.
+A development build (one made from source, its version with no build number, such as a zip made for testing) asks before it
+replaces a release in `~/.local/bin`, as the release would be gone (`vibe --upgrade` brings one back); with no terminal to ask
+on, it leaves the release. It replaces another development build without asking.
 macOS may block the unsigned binary the first time: `xattr -dr com.apple.quarantine <folder>`.
 
 ### Upgrading
@@ -118,10 +121,13 @@ it found without asking.
   it (on macOS and Windows, whichever way you picked). An sbx that `--install-sbx` didn't
   install, such as one from a `.deb`, is left for you to upgrade the way you installed it.
   Upgrading sbx restarts its daemon, which pulls running sandboxes out from under their vibes
-  (and has been seen to hang while they run), so once it is downloaded, vibe lists what is
-  running and offers to stop it all first, as `vibe --stop-all` does. Say no, or run with no
-  terminal, and sbx is left as it is (vibe is still upgraded); with `-f`, they are stopped
-  without asking, but only when there is an sbx upgrade to install.
+  (and has been seen to hang while they run), so before anything is downloaded, vibe lists
+  every sandbox running (vibe's or not) and asks whether to stop them all for it, as
+  `vibe --stop-all` does. Say no, or run with no terminal, and sbx is neither downloaded nor
+  changed (vibe is still upgraded). Say yes and sbx is downloaded, then you're asked again just
+  before it's installed, with what is running then (what started meanwhile pointed out): they're
+  only stopped after that second yes, so they aren't down for the download. With `-f`, they are
+  stopped without asking, but only when there is an sbx upgrade to install.
 
 While a sandbox session runs, vibe makes the same checks in the background. When the session ends,
 it lists anything newer it found and suggests `vibe --upgrade`. It says nothing when everything is up
@@ -134,9 +140,10 @@ release before the installed one of each (for sbx, the stable release before it:
 nightlies) with **nothing selected**, for you to pick what to go back on. Run it again to go back
 another; `vibe --upgrade` offers the newest again whenever you want it.
 
-- It downloads everything you picked first. Then, if any sandbox is running or any vibe is
-  attached to one, it lists them and offers to stop them all, as `vibe --stop-all` does. Say no
-  and sbx is left as it is; vibe is still gone back on, unless a vibe is still running.
+- If any sandbox is running or any vibe is attached to one, it lists them first and asks whether
+  to stop them all, as `vibe --stop-all` does. Say no and sbx is neither downloaded nor gone back
+  on; vibe still is, unless a vibe is still running. Then it downloads what you picked, and asks
+  again, with what is running then, before stopping anything.
   Then it installs. When vibe is one of those picked, it first backs `~/.vibe` up *beside*
   it, as `~/.vibe-backup-<date>_<time>.zip` (the last three are kept; logs and caches are left
   out). Going back on sbx alone leaves `~/.vibe` as it is, so it isn't backed up. A failed
@@ -665,7 +672,7 @@ coloured by the host as the Review tab's files are: the page asks for each block
 answers. Only the tag says the language: it is never guessed from the text, so an untagged block, a plain one (`text`) or a language
 unknown to Chroma is shown as it was, with nothing said. A block past 5,000 lines or 200 KB is not coloured, and says so under it, as
 does one that colouring failed for, or that took so long to colour that vibe stopped it (a few of those turn colouring off until vibe
-restarts, as for files). Colours follow the theme, and what is copied is the code as written. A review comment named by its number (#24) is a link to it on the Review tab. A pull request or issue named so ("PR #110", "pull request #110", "issue #12") is a link to it on GitHub, opening in a new tab, when the repository is there (its `upstream` remote, or else `origin`); otherwise it is plain text, never taken for a review comment. The tools the agent uses between what it says are gathered into one line (`⚙ 8 tool uses · Bash ×6, Read ×2`, with `· 2 failed` and red when some failed), open while it is working so you see them as they happen, and put away once it speaks or the turn ends; click the line to see each tool and its result. A group you opened or closed yourself stays as you left it. The conversation search looks inside the groups only when its tools box is ticked, and going to a match opens the group. A file the agent names in code (`doc/plans/a.md`) is a button, never a link, once vibe has checked that it is a text file in the sandbox's folder (so `safe.directory`, `~/.gitconfig` and a file that isn't there stay plain code): it shows the file over the conversation, read-only, as Markdown if it is Markdown, with a button to copy it (open it in your own editor from there). The bar over it works as a browser's does: Back, Forward and Reload, then the file's path (read-only, to select or copy), the copy button and a close button. Following a link in a file shown is a step on in a history, so Back returns to the file you came from, at the place you were reading it (and Forward goes on again, until you follow another link); Reload reads the file afresh, keeping your place. Closing the viewer ends the history. A file that isn't Markdown is coloured by its language (the same colouring the Review tab gives a diff), up to 1 MB and 10,000 lines; past that it is plain, with a line saying why. So is a Markdown link to such a file (`[the plan](docs/plans/a.md)`, `[next](./b.md)`), showing the link's words; inside a file being shown, a path written `./` or `../` is from that file. A link to anywhere else stays its words and address. Only text files up to 1 MB inside the sandbox's folder are shown (a path that leaves it, by `..` or a link, is never offered), and vibe never runs anything for it.
+restarts, as for files). Colours follow the theme, and what is copied is the code as written. A review comment named by its number (#24) is a link to it on the Review tab. A pull request or issue named so ("PR #110", "pull request #110", "issue #12") is a link to it on GitHub, opening in a new tab, when the repository is there (its `upstream` remote, or else `origin`); otherwise it is plain text, never taken for a review comment. The tools the agent uses between what it says are gathered into one line (`⚙ 8 tool uses · Bash ×6, Read ×2`, with `· 2 failed` and red when some failed), open while it is working so you see them as they happen, and put away once it speaks or the turn ends; click the line to see each tool and its result. A group you opened or closed yourself stays as you left it. The conversation search looks inside the groups only when its tools box is ticked, and going to a match opens the group. A file the agent names in code (`doc/plans/a.md`) is a button, never a link, once vibe has checked that it is a text file in the sandbox's folder (so `safe.directory`, `~/.gitconfig` and a file that isn't there stay plain code). A name without its folder (`update-info.ts`, written beside `local-tasks/update-version.ts`) is found in the folder, when one file there has that name (among those git keeps or would: never in what it ignores, such as `node_modules`); a name two files have stays plain, rather than be guessed at. Agents are also told to name files by their whole path. The button shows the file over the conversation, read-only, as Markdown if it is Markdown, with a button to copy it (open it in your own editor from there). The bar over it works as a browser's does: Back, Forward and Reload, then the file's path (read-only, to select or copy), the copy button and a close button. Following a link in a file shown is a step on in a history, so Back returns to the file you came from, at the place you were reading it (and Forward goes on again, until you follow another link); Reload reads the file afresh, keeping your place. Closing the viewer ends the history. A file that isn't Markdown is coloured by its language (the same colouring the Review tab gives a diff), up to 1 MB and 10,000 lines; past that it is plain, with a line saying why. So is a Markdown link to such a file (`[the plan](docs/plans/a.md)`, `[next](./b.md)`), showing the link's words; inside a file being shown, a path written `./` or `../` is from that file. A link to anywhere else stays its words and address. Only text files up to 1 MB inside the sandbox's folder are shown (a path that leaves it, by `..` or a link, is never offered), and vibe never runs anything for it.
   Your prompt is sent exactly as you typed it; only how it's shown changes, so fence pasted console output
   in ``` (and put globs like `*.go` in backticks) to keep it as it is. **My prompts as Markdown**, in the
   Admin tab's **Settings** card, turns that off for your prompts, in that browser, if you'd rather see them as you typed them.
@@ -855,6 +862,18 @@ refused — that is for the sbx CLI. The network log offers **Allow** only for a
 whatever the sandbox asked to reach, so it can be a pattern of the agent's making.
 
 The page needs `sbx` to be signed in (`sbx login`), the same as `sbx policy` does; until then it says so.
+
+The agent's sign-in is tried, not only read: `claude auth status` only says that a credential is set, so each time vibe
+starts the sandbox (headless, as for the page) it tries the agent with a tiny prompt (`Reply with OK`, on Haiku, kept out of
+the conversation), and the Admin tab's **Sign-in** card says what it found. A key Anthropic refuses, or a sign-in that has
+lapsed, shows as **Refused** or **Signed out** there, in vibe's log, and on the Conversation tab, before you send anything.
+A sandbox found stopped and started again (sbx stops an idle one; the page wakes it) is tried again only if the last try
+didn't work: a refused key costs nothing to try, and one that works would cost tokens at every wake. The try costs a few tokens; the card's checkbox turns it off for the profile (`checkSignIn: false` in its
+`user-preferences.yaml`). **Check now** tries again, as does storing a new key, and signing in from the card. A sandbox
+keeps the credential it started with: signing in replaces sbx's (a key becomes your subscription), but a running sandbox goes
+on with the old one. So a credential still refused after a sign-in or a new key restarts the sandbox, then tries again; when
+that would stop something (work the agent left running, a terminal session in it) the card says what, with **Restart now**. A prompt that meets a refused key mid-turn
+(Claude retries one for minutes) is stopped at the first refusal, and the Conversation tab says why and what to do.
 
 When sbx has been signed out of Docker (`sbx logout` does it, and stops your sandboxes), a sandbox sbx has stopped can't be
 woken. With no terminal to answer on (as vibe runs it for the page), `sbx exec` fails at once, pointing to `sbx login`; on a

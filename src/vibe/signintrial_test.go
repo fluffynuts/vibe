@@ -1,0 +1,177 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"vibe/internal/layout"
+	"vibe/internal/running"
+	"vibe/internal/signin"
+)
+
+// sayingThen stands in for the trial's exec: it says lines, then waits until it is ended (its context), as Claude retrying does.
+func sayingThen(lines ...string) func(ctx context.Context, onLine func([]byte)) error {
+	return func(ctx context.Context, onLine func([]byte)) error {
+		for _, l := range lines {
+			onLine([]byte(l))
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+}
+
+// A refused key is known at the first refused retry: the trial ends there rather than waiting out Claude's retries.
+func TestATrialEndsAtTheFirstRefusal(t *testing.T) {
+	began := time.Now()
+	got := runTrial(context.Background(), sayingThen(`{"type":"system","subtype":"api_retry","attempt":3,"error_status":401,"error":"authentication_failed"}`))
+	if got.State != signin.TrialRefused || time.Since(began) > 5*time.Second {
+		t.Fatalf("got %+v after %s", got, time.Since(began))
+	}
+}
+
+func TestATrialThatNeverAnswersEndsAtItsLimitSayingSo(t *testing.T) {
+	was := trialWithin
+	trialWithin = 50 * time.Millisecond
+	t.Cleanup(func() { trialWithin = was })
+	got := runTrial(context.Background(), sayingThen(`{"type":"system","subtype":"init"}`))
+	if got.State != signin.TrialUnknown || got.Detail != "the agent didn't answer within 50ms" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestATrialThatCannotBeRunSaysWhy(t *testing.T) {
+	got := runTrial(context.Background(), func(context.Context, func([]byte)) error {
+		return errors.New("sbx: sandbox not running\nmore")
+	})
+	if got.State != signin.TrialUnknown || got.Detail != "the check couldn't be run: sbx: sandbox not running" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+// The card shows the last trial of its sandbox's agent with what claude auth status says.
+func TestTheCardShowsTheLastTrialOfItsSandbox(t *testing.T) {
+	t.Cleanup(func() { trials.forget("box") })
+	trials.record("box", signin.Trial{State: signin.TrialRefused, Detail: "Anthropic refused the agent's credentials (401)"})
+	status := checkSignIn(context.Background(), "box", "claude", signInProbes{
+		sbx:     func(context.Context) (string, error) { return "NAME\nbox", nil },
+		running: func(context.Context) (bool, bool) { return true, true },
+		claude: func(context.Context) (string, string, error) {
+			return "api-key", `{"loggedIn":true,"authMethod":"apiKey"}`, nil
+		},
+	})
+	if status.AgentPart.State != signin.Refused {
+		t.Fatalf("got %+v", status.AgentPart)
+	}
+}
+
+// The trial at start is on unless the profile says not, and the choice is kept in the profile's preferences.
+func TestTheTrialAtStartIsOnUntilTurnedOffAndTheChoiceIsKept(t *testing.T) {
+	lay := layout.New(t.TempDir(), t.TempDir())
+	writeFile(t, lay.HomePath("profiles", "p", "config.yaml"), "name: p\n")
+	kept := profileChoice{lay: lay, profile: "p"}
+	if on, err := kept.checkSignInAtStart(); err != nil || !on {
+		t.Fatalf("by default: %v, %v", on, err)
+	}
+	if err := kept.setCheckSignInAtStart(false); err != nil {
+		t.Fatal(err)
+	}
+	if on, err := kept.checkSignInAtStart(); err != nil || on {
+		t.Fatalf("turned off: %v, %v", on, err)
+	}
+	if prefs, _ := os.ReadFile(lay.HomePath("profiles", "p", "user-preferences.yaml")); !strings.Contains(string(prefs), "checkSignIn: false") {
+		t.Fatalf("preferences: %q", prefs)
+	}
+}
+
+// At a start, the agent is tried (unless the profile says not), and what is wrong is said in vibe's log; a check that works says
+// nothing.
+func TestAStartTriesTheAgentAndSaysWhenItIsRefused(t *testing.T) {
+	lay := layout.New(t.TempDir(), t.TempDir())
+	writeFile(t, lay.HomePath("profiles", "p", "config.yaml"), "name: p\n")
+	kept := profileChoice{lay: lay, profile: "p"}
+	tried := 0
+	try := func(found signin.Trial) func(context.Context) signin.Trial {
+		return func(context.Context) signin.Trial { tried++; return found }
+	}
+	said := strings.Join(notesOf(func() {
+		trySignInAtStart("box", kept, try(signin.Trial{State: signin.TrialRefused, Detail: "Anthropic refused the agent's credentials (401)"}))
+	}), "\n")
+	if tried != 1 || !strings.Contains(said, "WARNING") || !strings.Contains(said, "refused") || !strings.Contains(said, "sbx secret rm anthropic -f") {
+		t.Fatalf("tried %d, said:\n%s", tried, said)
+	}
+	if said := notesOf(func() { trySignInAtStart("box", kept, try(signin.Trial{State: signin.TrialWorks})) }); len(said) != 0 {
+		t.Fatalf("a working agent said %q", said)
+	}
+	if err := kept.setCheckSignInAtStart(false); err != nil {
+		t.Fatal(err)
+	}
+	trySignInAtStart("box", kept, try(signin.Trial{State: signin.TrialWorks}))
+	if tried != 2 {
+		t.Fatalf("tried %d times: want none once the profile says not", tried)
+	}
+}
+
+// The card's sign-in opens no tab of its own in the host's browser: sbx's xdg-open is told there is no display, so the
+// address is only the card's to offer.
+func TestTheCardsSignInOpensNoBrowserTab(t *testing.T) {
+	if !strings.HasPrefix(agentLoginCommand, "SBX_NO_DISPLAY=1 ") || !strings.HasSuffix(agentLoginCommand, "claude auth login") {
+		t.Fatalf("the agent's sign-in is %q", agentLoginCommand)
+	}
+}
+
+// A restart stops the sandbox under a terminal session in it: another vibe in the folder, not this headless one, nor a piece of
+// work (a rebuild) another vibe holds the folder for.
+func TestTerminalSessionsAreTheOtherVibesInTheFolder(t *testing.T) {
+	claims := []running.Claim{{PID: 10, Headless: true}, {PID: 11}, {PID: 12, Work: "rebuilding sandbox 'box'"}, {PID: 13}}
+	got := terminalSessions(claims, 13)
+	if len(got) != 1 || got[0] != "a terminal session (vibe, PID 11)" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// A trial is recorded as checking while it runs, so the card says so in the meantime.
+func TestATrialIsCheckingWhileItRuns(t *testing.T) {
+	t.Cleanup(func() { trials.forget("box") })
+	var during signin.Trial
+	tryWith(context.Background(), "box", func(ctx context.Context, onLine func([]byte)) error {
+		during, _ = trials.of("box")
+		onLine([]byte(`{"type":"result","subtype":"success","is_error":false}`))
+		return nil
+	})
+	if during.State != signin.TrialChecking {
+		t.Fatalf("during the trial: %+v", during)
+	}
+	if after, _ := trials.of("box"); after.State != signin.TrialWorks {
+		t.Fatalf("after it: %+v", after)
+	}
+}
+
+// A sandbox found stopped and started again (sbx stops an idle one; the page wakes it) runs its start-up again: one whose last
+// trial worked isn't tried again, as that costs tokens each wake; one refused, or never tried, is (a refusal costs none, and
+// trying again is how a mended key is found).
+func TestAStartUpAgainTriesTheAgentOnlyIfTheLastTrialDidNotWork(t *testing.T) {
+	lay := layout.New(t.TempDir(), t.TempDir())
+	writeFile(t, lay.HomePath("profiles", "p", "config.yaml"), "name: p\n")
+	kept := profileChoice{lay: lay, profile: "p"}
+	t.Cleanup(func() { trials.forget("box") })
+	tried := 0
+	try := func(context.Context) signin.Trial { tried++; return signin.Trial{State: signin.TrialWorks} }
+	for _, last := range []signin.TrialState{signin.TrialRefused, signin.TrialSignedOut, signin.TrialUnknown} {
+		trials.record("box", signin.Trial{State: last})
+		tried = 0
+		trySignInAtStart("box", kept, try)
+		if tried != 1 {
+			t.Errorf("last %s: tried %d times, want once", last, tried)
+		}
+	}
+	trials.record("box", signin.Trial{State: signin.TrialWorks})
+	tried = 0
+	trySignInAtStart("box", kept, try)
+	if tried != 0 {
+		t.Errorf("last worked: tried %d times, want none", tried)
+	}
+}

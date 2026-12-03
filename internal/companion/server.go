@@ -144,6 +144,9 @@ type Config struct {
 	// SignInAPIKey keeps an Anthropic API key in sbx, for every sandbox, as the card's other way to sign Claude in; nil means
 	// the card doesn't offer it.
 	SignInAPIKey func(ctx context.Context, key string) error
+	// SignInTrial tries the agent's sign-in with a tiny prompt, for the card's Check now and the notice on the Conversation tab;
+	// nil means the page can't.
+	SignInTrial *SignInTrial
 	// GitAuthor is the question of whether the agent is given the user's git
 	// author, which it can't commit without; nil means there is none to ask.
 	GitAuthor *GitAuthor
@@ -464,6 +467,10 @@ func (s *Server) apiRoutes() []apiRoute {
 		{"POST /api/signin/code", s.serving(signInFeature, s.signInCode)},
 		{"POST /api/signin/cancel", s.serving(signInFeature, s.signInCancel)},
 		{"POST /api/signin/apikey", s.serving(signInFeature, s.signInAPIKey)},
+		{"POST /api/signin/trial", s.serving(signInTrialFeature, s.signInTrialRun)},
+		{"GET /api/signin/trial", s.serving(signInTrialFeature, s.signInTrialState)},
+		{"POST /api/signin/trial/at-start", s.serving(signInTrialFeature, s.signInTrialAtStart)},
+		{"POST /api/signin/restart", s.serving(signInTrialFeature, s.signInRestart)},
 		{"GET /api/power", s.serving(powerFeature, s.powerState)},
 		{"POST /api/power", s.serving(powerFeature, s.powerDo)},
 		{"GET /api/power/log", s.serving(powerFeature, s.powerLog)},
@@ -744,6 +751,8 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		"signin":                s.cfg.SignIn != nil,
 		"signinStart":           s.cfg.SignIn != nil && s.cfg.SignInStart != nil,
 		"signinKey":             s.cfg.SignIn != nil && s.cfg.SignInAPIKey != nil,
+		"signinTrial":           s.cfg.SignInTrial != nil,
+		"agentTrial":            s.lastTrial(),
 		// A page for no sandbox has only the Profiles tab.
 		"sandboxTabs": s.cfg.Sandbox != "",
 	})
