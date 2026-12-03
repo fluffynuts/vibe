@@ -1,7 +1,17 @@
 #!/bin/sh
 # vibe: description: Install redis-server
 # vibe: user: 0
-echo "--- installing redis-server $(date -Is)" >>/tmp/sbx-setup.log
-sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y redis-server </dev/null >>/tmp/sbx-setup.log 2>&1 \
-  || echo "WARN: redis-server install failed" >>/tmp/sbx-setup.log
+#
+# Debian's redis-server gives its log folder to the adm group (chown redis:adm), which the image hasn't: without the group the
+# package was left half-configured, with no /etc/redis/redis.conf, and start-redis couldn't start it. So the group is made first,
+# with Debian's gid 4, or another if 4 is taken.
+LOG="${REDIS_SETUP_LOG:-/tmp/sbx-setup.log}"
+echo "--- installing redis-server $(date -Is)" >>"$LOG"
+if ! getent group adm >/dev/null 2>&1; then
+  sudo groupadd --system --gid 4 adm >>"$LOG" 2>&1 \
+    || sudo groupadd --system adm >>"$LOG" 2>&1 \
+    || echo "WARN: couldn't make the adm group: redis-server's install will fail" >>"$LOG"
+fi
+sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y redis-server </dev/null >>"$LOG" 2>&1 \
+  || echo "WARN: redis-server install failed" >>"$LOG"
 true
