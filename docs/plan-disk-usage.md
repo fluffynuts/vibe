@@ -18,7 +18,7 @@ they can grow. Both matter:
 
 | Mount | What it is | Size here | Count it? |
 | --- | --- | --- | --- |
-| `/` (overlay) | the sandbox's own disk | 20G, 5.3G used | yes |
+| `/` (overlay) | the sandbox's own disk: its changes over a read-only image (see phase 1) | 20G, 5.3G used | yes |
 | `/var/lib/docker` (`/dev/vdf`) | a separate disk for Docker inside the sandbox | 9.8G, almost empty | yes: images and containers fill this, not `/` |
 | `bind-10`, `host` (`/home/…`, `.nuget/packages`, …) | the host's own disk, shared in | 1.8T | no: the host's, shown once as the host's (below) |
 | tmpfs (`/dev`, `/run`, `/dev/shm`, `/run/secrets`) | memory, not disk | small | no |
@@ -36,9 +36,13 @@ they do; to check). It needs nothing from the host and doesn't wait on the quest
 
 It is an indicator, not a measure of what the sandbox takes on the host, and its wording must not claim more:
 
-- **The used figure likely includes the sandbox's image** (the OS, tools, the kit's installs). `/` is an overlay: the image beneath,
-  this sandbox's changes above, and images aren't downloaded at every start. If sbx shares the image between sandboxes, adding up
-  several sandboxes' bars counts it more than once. Agreed as likely, not confirmed.
+- **The used figure is very likely this sandbox's own writes, not its image.** `/` is an overlay: three read-only lower layers and a
+  writable upper one (`/proc/mounts`: `lowerdir=/run/bundles/<hash>/mounts/1:2:3`, `upperdir=…/mounts/0/upper`). The sandbox's
+  disks (`lsblk`) are a 20G writable `vdb`, read-only `vde` (1.1G), `vdc` and `vdd` (KBs), and the 10G Docker `vdf`: the image
+  comes in as read-only disks, and the 20G disk holds only what this sandbox changed on top of it (the kit's install steps, packages,
+  caches, what the agent writes). This fits what the user sees: a new sandbox doesn't download the image again. So adding up several
+  sandboxes' bars doesn't count the image more than once. Inferred by size and read-only flag (the mount folders can't be tied to the
+  disks directly from inside), not confirmed with sbx.
 - **The host may hold more than the bar shows**, if a disk file grows but doesn't shrink when files inside are deleted (common for VM
   disks; unconfirmed for sbx). The size (20G) is the ceiling either way, as far as the disk can't grow past it.
 
