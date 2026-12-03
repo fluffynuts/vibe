@@ -26,16 +26,30 @@ they can grow. Both matter:
 `df -B1 --output=size,used,avail <mounts>` gives the figures in bytes. A percentage is used / (used + avail), as `df`'s Use% is
 (some space is reserved).
 
-## The shape (a first idea)
+## Phases (each usable without the next)
 
-1. **A disk bar beside CPU and memory**, for the sandbox: the fuller of `/` and `/var/lib/docker`, labelled with which it is; its
-   tooltip lists both, as used / size. It turns amber and then red as it fills, as the others do (if they do; to check).
-2. **The host's free space, in the same tooltip** or a line of its own: free space on the disk holding the workspace and on the disk
-   where sbx keeps its sandboxes and images, if that is another. vibe reads this on the host itself (`statfs`, or its Windows and
-   macOS equivalents), with no sbx call.
-3. **A warning when the host is nearly full** (say under 10% or a few GB free), in the status balloon, saying what takes space and
+### Phase 1: the sandbox's disk, as an indicator (agreed 2026-12-03)
+
+A disk bar beside CPU and memory, for the sandbox: the fuller of `/` and `/var/lib/docker`, labelled as the sandbox's disk ("this
+sandbox's disk: 5.3G of 20G"), its tooltip listing both as used / size. It turns amber and then red as it fills, as the others do (if
+they do; to check). It needs nothing from the host and doesn't wait on the questions below.
+
+It is an indicator, not a measure of what the sandbox takes on the host, and its wording must not claim more:
+
+- **The used figure likely includes the sandbox's image** (the OS, tools, the kit's installs). `/` is an overlay: the image beneath,
+  this sandbox's changes above, and images aren't downloaded at every start. If sbx shares the image between sandboxes, adding up
+  several sandboxes' bars counts it more than once. Agreed as likely, not confirmed.
+- **The host may hold more than the bar shows**, if a disk file grows but doesn't shrink when files inside are deleted (common for VM
+  disks; unconfirmed for sbx). The size (20G) is the ceiling either way, as far as the disk can't grow past it.
+
+### Phase 2: the host (needs the sbx storage questions answered first)
+
+1. **The host's free space**, in the bar's tooltip or a line of its own: on the disk holding the workspace and on the disk where sbx
+   keeps its sandboxes and images, if that is another. vibe reads this on the host itself (`statfs`, or its Windows and macOS
+   equivalents), with no sbx call.
+2. **A warning when the host is nearly full** (say under 10% or a few GB free), in the status balloon, saying what takes space and
    what can be freed: stopped sandboxes that can be removed, old images.
-4. **Possibly, what vibe itself adds on the host**: `~/.vibe` (logs, transcripts, clipboard items, kits), so it isn't a mystery.
+3. **Possibly, what vibe itself adds on the host**: `~/.vibe` (logs, transcripts, clipboard items, kits), so it isn't a mystery.
 
 ## Cost
 
@@ -46,6 +60,8 @@ they can grow. Both matter:
 - The host's figures cost no sbx call at all.
 
 ## Questions for when it's specced
+
+Questions 1 to 3 are for phase 2; phase 1 needs only 4 and 6.
 
 1. **How a sandbox's disk sits on the host:** does the 20G disk (and the 10G Docker disk) take its full size on the host from the
    start, or grow as it is used (sparse or thin images)? And does space freed inside a sandbox come back to the host? To be found out
