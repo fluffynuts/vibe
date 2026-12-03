@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -322,5 +323,34 @@ func TestACodeFileTooLongToColourSaysWhy(t *testing.T) {
 	got := colourOf(t, map[string]string{"big.go": strings.Repeat("var x = 1\n", 10001)}, "big.go")
 	if got == nil || len(got.Lines) != 0 || !strings.Contains(got.Skipped, "too long") {
 		t.Errorf("got %+v", got)
+	}
+}
+
+// A file named without its folder (an agent's "update-info.ts", beside "local-tasks/update-version.ts") is found in the
+// workspace, when one file of its name is there alone, and said with its path, for the page to show it by; one of two, or one
+// in an ignored folder, isn't guessed at.
+func TestABareFileNameIsFoundWhenOnlyOneFileHasIt(t *testing.T) {
+	ws, _ := workspaceWith(t, map[string]string{
+		".gitignore":                   "node_modules/\n",
+		"local-tasks/update-info.ts":   "x",
+		"src/app.ts":                   "a",
+		"lib/app.ts":                   "b",
+		"node_modules/m/only-there.ts": "ignored",
+		"top.md":                       "at the top",
+	})
+	gitIn(t, ws, "init", "-q", "-b", "main")
+	rec := do(t, viewServer(t, ws), req{path: "/api/workspace-files?path=update-info.ts&path=app.ts&path=only-there.ts&path=top.md&path=nowhere.ts", headers: authed(nil)})
+	var got struct {
+		Files []string
+		Found map[string]string
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if strings.Join(got.Files, "|") != "top.md" {
+		t.Errorf("files %q: only what is there as named", got.Files)
+	}
+	if want := map[string]string{"update-info.ts": "local-tasks/update-info.ts"}; !reflect.DeepEqual(got.Found, want) {
+		t.Errorf("found %q, want %q", got.Found, want)
 	}
 }

@@ -7167,9 +7167,15 @@
     nodes.forEach((n) => n.classList.remove('file-candidate'))
     const paths = Array.from(new Set(nodes.map((n) => n.dataset.path)))
     const files = new Set()
+    // A name without its folder the host found one file for (the agent's "update-info.ts", beside
+    // "local-tasks/update-version.ts"): where that file is.
+    const found = new Map()
     for (let i = 0; i < paths.length; i += FILES_PER_ASK) {
       try {
         const res = await api('/api/workspace-files?' + paths.slice(i, i + FILES_PER_ASK).map((p) => 'path=' + encodeURIComponent(p)).join('&'))
+        if (res.ok && res.body.found && typeof res.body.found === 'object') {
+          for (const [name, at] of Object.entries(res.body.found)) if (typeof at === 'string') found.set(name, at)
+        }
         if (res.ok && Array.isArray(res.body.files)) res.body.files.forEach((f) => files.add(f))
         else console.warn("vibe couldn't tell which paths are files it can show:", res.body && res.body.error)
       } catch (err) {
@@ -7177,9 +7183,10 @@
       }
     }
     for (const n of nodes) {
-      if (!n.isConnected || !files.has(n.dataset.path)) continue
+      const path = files.has(n.dataset.path) ? n.dataset.path : found.get(n.dataset.path)
+      if (!n.isConnected || !path) continue
       const at = n.dataset.from ? { from: Number(n.dataset.from), to: Number(n.dataset.to) } : null
-      n.replaceWith(fileRef(n.dataset.path, n.dataset.label || n.textContent, !n.dataset.label, at))
+      n.replaceWith(fileRef(path, n.dataset.label || n.textContent, !n.dataset.label, at))
     }
   }
 

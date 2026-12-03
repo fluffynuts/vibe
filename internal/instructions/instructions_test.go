@@ -251,3 +251,21 @@ func TestAgentsWithReviewsAreToldToWritePullRequestsAsPRN(t *testing.T) {
 		}
 	}
 }
+
+// The page makes a path from the repository's top a button that shows the file: an agent with reviews (a page) is told to
+// name files so, in full each time, even the second of two in one folder (agents wrote "a/b.ts and c.ts").
+func TestAgentsWithReviewsAreToldToNameFilesByTheirWholePath(t *testing.T) {
+	kit := "## Other\n\nThings.\n\n" + ReviewsHeading + "\n\nUse vibe-review.\n"
+	got := WithFilePathRule("Be kind.", kit)
+	for _, want := range []string{"Be kind.", "path from the repository's top", "in full", "same folder"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q:\n%s", want, got)
+		}
+	}
+	if rule, mine := strings.Index(got, "in full"), strings.Index(got, "Be kind."); rule < 0 || mine < rule {
+		t.Errorf("the rule isn't ahead of the user's instructions:\n%s", got)
+	}
+	if got := WithFilePathRule("Be kind.", "## Other\n\nThings.\n"); got != "Be kind." {
+		t.Errorf("without reviews: %q", got)
+	}
+}

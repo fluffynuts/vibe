@@ -1,6 +1,7 @@
 package companion
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -201,11 +202,47 @@ func (s *Server) workspaceFileHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // workspaceFilesHandler says which of the paths asked for (path=, repeated)
-// are files of the workspace the page can show.
+// are files of the workspace the page can show, and (found) where a file
+// named without its folder is, when the workspace has one file of that name.
 func (s *Server) workspaceFilesHandler(w http.ResponseWriter, r *http.Request) {
-	files := viewableFiles(s.cfg.Workspace, r.URL.Query()["path"])
+	asked := r.URL.Query()["path"]
+	files := viewableFiles(s.cfg.Workspace, asked)
 	if files == nil {
 		files = []string{}
 	}
-	writeJSON(w, http.StatusOK, map[string][]string{"files": files})
+	writeJSON(w, http.StatusOK, map[string]interface{}{"files": files, "found": foundByName(r.Context(), s.cfg.Workspace, asked, files)})
+}
+
+// foundByName is, for each name in asked with no folder that isn't a file at the workspace's top (shown), the one file of
+// that name the workspace has, which the page can show: an agent names the second of two files in one folder by its name
+// alone ("update-info.ts", beside "local-tasks/update-version.ts"). A name two files have isn't guessed at, nor is one in
+// what git ignores; a workspace that isn't a repository finds none, and the name is left as the agent wrote it.
+func foundByName(ctx context.Context, workspace string, asked, shown []string) map[string]string {
+	found := map[string]string{}
+	if len(asked) > maxCheckedPaths {
+		asked = asked[:maxCheckedPaths]
+	}
+	there := map[string]bool{}
+	for _, p := range shown {
+		there[p] = true
+	}
+	var names []string
+	for _, p := range asked {
+		if !there[p] && p != "" && !strings.ContainsAny(p, `/\`) && p != "." && p != ".." {
+			names = append(names, p)
+		}
+	}
+	if len(names) == 0 {
+		return found
+	}
+	paths, err := review.FilesNamed(ctx, workspace, names)
+	if err != nil {
+		return found
+	}
+	for name, ps := range paths {
+		if len(ps) == 1 && len(viewableFiles(workspace, ps)) == 1 {
+			found[name] = ps[0]
+		}
+	}
+	return found
 }
