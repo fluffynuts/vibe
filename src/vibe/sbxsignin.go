@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"vibe/internal/sbxrun"
@@ -13,6 +14,8 @@ type sbxSignInSteps struct {
 	choose func(question string, labels []string, def int) (int, bool)
 	// login runs sbx login on the terminal, until the user has confirmed the code in their browser.
 	login func() error
+	// logout signs sbx out without asking, which clears an expired sign-in it can't sign in over.
+	logout func() error
 	// recheck is what `sbx ls` printed afterwards, and its error.
 	recheck func(ctx context.Context) (string, error)
 	say     func(line string)
@@ -23,6 +26,7 @@ func realSbxSignInSteps() sbxSignInSteps {
 	return sbxSignInSteps{
 		choose:  chooseFrom,
 		login:   sbxrun.Login,
+		logout:  sbxrun.Logout,
 		recheck: func(ctx context.Context) (string, error) { return probeWithin(ctx, "ls") },
 		say:     func(line string) { note("%s", line) },
 	}
@@ -41,7 +45,16 @@ func offerSbxSignIn(ctx context.Context, s sbxSignInSteps) bool {
 		s.say(byHand)
 		return false
 	}
-	if err := s.login(); err != nil {
+	err := s.login()
+	if errors.Is(err, sbxrun.ErrStaleSignIn) {
+		// sbx can't sign in over an expired sign-in it still holds, and says nothing of the way out (docker/sbx-releases
+		// issue #958): signing out first clears it.
+		s.say("  sbx still holds an expired sign-in, which it can't sign in over (docker/sbx-releases issue #958): signing out first, which stops any sandboxes running, then signing in again")
+		if err = s.logout(); err == nil {
+			err = s.login()
+		}
+	}
+	if err != nil {
 		s.say(fmt.Sprintf("  WARNING: sbx login failed (%s). Run it again by hand: sbx login", err))
 		return false
 	}

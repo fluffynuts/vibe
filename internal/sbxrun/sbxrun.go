@@ -869,13 +869,41 @@ func Probe(ctx context.Context, args ...string) (string, error) {
 
 // Login runs `sbx login` on the user's terminal, which shows an address and a code and waits until they have been used in a
 // browser. An error says it didn't end well.
+//
+// What it prints is shown as it comes, and kept: a sign-in that fails over an expired one sbx still holds is ErrStaleSignIn.
 func Login() error {
-	code, err := runInherit("login")
-	if err != nil {
-		return err
+	var said tail
+	cmd := command("login")
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = io.MultiWriter(os.Stdout, &said)
+	cmd.Stderr = io.MultiWriter(os.Stderr, &said)
+	err := cmd.Run()
+	var exit *exec.ExitError
+	switch {
+	case errors.As(err, &exit) && staleSignIn(said.String()):
+		return fmt.Errorf("sbx login ended with exit code %d: %w", exit.ExitCode(), ErrStaleSignIn)
+	case errors.As(err, &exit):
+		return fmt.Errorf("sbx login ended with exit code %d", exit.ExitCode())
 	}
-	if code != 0 {
-		return fmt.Errorf("sbx login ended with exit code %d", code)
+	return err
+}
+
+// ErrStaleSignIn is a sign-in that failed over an expired one sbx still holds: sbx can't sign in over it ("completing login:
+// token has invalid claims: token is expired"), and only signing out first clears it (docker/sbx-releases issue #958).
+var ErrStaleSignIn = errors.New("sbx still holds an expired sign-in, which it can't sign in over")
+
+func staleSignIn(said string) bool {
+	lower := strings.ToLower(said)
+	return strings.Contains(lower, "completing login") && strings.Contains(lower, "token is expired")
+}
+
+// Logout signs sbx out of Docker without asking (sbx logout --yes), which stops the sandboxes running here, and its daemon:
+// what clears an expired sign-in sbx can't sign in over (see ErrStaleSignIn).
+func Logout() error {
+	cmd := command("logout", "--yes")
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("sbx logout: %w", err)
 	}
 	return nil
 }

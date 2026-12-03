@@ -3,8 +3,11 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+
+	"vibe/internal/sbxrun"
 )
 
 type fakeSbxSignIn struct {
@@ -12,9 +15,12 @@ type fakeSbxSignIn struct {
 	picked   bool
 	pick     int
 	loginErr error
-	logins   int
-	asked    []string
-	messages []string
+	// loginErrs, when set, is what each sign-in in turn fails with (nil: it works), before loginErr.
+	loginErrs []error
+	logins    int
+	logouts   int
+	asked     []string
+	messages  []string
 }
 
 func (f *fakeSbxSignIn) run() bool {
@@ -23,7 +29,14 @@ func (f *fakeSbxSignIn) run() bool {
 			f.asked = append(f.asked, question+"\n"+strings.Join(labels, "\n"))
 			return f.pick, f.picked
 		},
-		login: func() error { f.logins++; return f.loginErr },
+		login: func() error {
+			f.logins++
+			if len(f.loginErrs) >= f.logins {
+				return f.loginErrs[f.logins-1]
+			}
+			return f.loginErr
+		},
+		logout: func() error { f.logouts++; return nil },
 		recheck: func(context.Context) (string, error) {
 			if f.after == "[]" {
 				return f.after, nil
@@ -77,5 +90,27 @@ func TestASignInThatSbxStillDoesNotAcceptIsSaidAndNotCountedAsDone(t *testing.T)
 	f := &fakeSbxSignIn{after: "error: not signed in to Docker", picked: true}
 	if f.run() || !strings.Contains(f.said(), "WARNING") {
 		t.Errorf("it called a sign-in that didn't take a success: %q", f.said())
+	}
+}
+
+// sbx can't sign in over an expired sign-in it still holds ("completing login: token has invalid claims: token is expired"),
+// and says nothing of the way out (docker/sbx-releases issue #958): vibe signs out first, then in again, for the user.
+func TestAStaleSignInIsSignedOutOfThenSignedInAgain(t *testing.T) {
+	f := &fakeSbxSignIn{after: "[]", picked: true, pick: 0, loginErrs: []error{fmt.Errorf("sbx login ended with exit code 1: %w", sbxrun.ErrStaleSignIn), nil}}
+	if !f.run() || f.logouts != 1 || f.logins != 2 {
+		t.Fatalf("logouts %d, logins %d, said %q: want signed out once, then in again", f.logouts, f.logins, f.said())
+	}
+	for _, want := range []string{"expired", "signing out", "stops", "#958"} {
+		if !strings.Contains(f.said(), want) {
+			t.Errorf("it doesn't say %q: %q", want, f.said())
+		}
+	}
+}
+
+// Any other failure isn't taken for a stale sign-in: nothing is signed out.
+func TestAnotherFailedSignInSignsNothingOut(t *testing.T) {
+	f := &fakeSbxSignIn{picked: true, pick: 0, loginErr: errors.New("sbx login ended with exit code 1")}
+	if f.run() || f.logouts != 0 {
+		t.Errorf("logouts %d", f.logouts)
 	}
 }
