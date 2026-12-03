@@ -127,12 +127,26 @@ func (c *capped) run(cmd *exec.Cmd, others ...*capped) error {
 }
 
 // saying is err with what the command said on stderr, when it said
-// anything.
+// anything: put plainly first when it is sbx held up by its sign-in refresh.
 func saying(err error, stderr string) error {
 	if msg := strings.TrimSpace(stderr); err != nil && msg != "" {
-		return fmt.Errorf("%w: %s", err, msg)
+		return fmt.Errorf("%s%w: %s", heldUp(msg), err, msg)
 	}
 	return err
+}
+
+// heldUpText is what sbx says when another sbx process holds the lock on refreshing its Docker Hub sign-in for too long.
+const heldUpText = "refresh lock held by another process"
+
+// heldUp is, for what sbx said, the plain words for sbx held up by its sign-in refresh, to go before them: why it may be
+// (vibe can't tell which), and what to do, which is the user's. "" for anything else.
+func heldUp(said string) string {
+	if !strings.Contains(strings.ToLower(said), heldUpText) {
+		return ""
+	}
+	return "sbx is held up refreshing its Docker sign-in: another sbx process has it locked, maybe on a request stalled on the " +
+		"network, or waiting on the system keyring (gnome-keyring-daemon on Linux). Wait a moment and try again; if it lasts, " +
+		"check your network, and unlock or restart your keyring. sbx said: "
 }
 
 // runInherit runs sbx with stdio connected to the current process, returning
@@ -291,7 +305,7 @@ func List(ctx context.Context) ([]Status, error) {
 			return nil, fmt.Errorf("sbx ls --json: %s\nthis sbx is too old for vibe — upgrade it with 'vibe --install-sbx'", said)
 		}
 		if said != "" {
-			return nil, fmt.Errorf("sbx ls --json: %w: %s", err, said)
+			return nil, fmt.Errorf("sbx ls --json: %w", saying(err, said))
 		}
 		return nil, fmt.Errorf("sbx ls --json: %w", err)
 	}
@@ -572,7 +586,7 @@ func startOnce(ctx context.Context, name string) error {
 		}
 		// Both are what sbx said: the exec's is the sandbox's own trouble, and an sbx without a start command says that.
 		if said = strings.TrimSpace(printable(said)); said != "" {
-			return fmt.Errorf("%v (and sbx start said: %s)", err, shortened(said, maxShown))
+			return fmt.Errorf("%s%v (and sbx start said: %s)", heldUp(said), err, shortened(said, maxShown))
 		}
 		return err
 	}
@@ -647,7 +661,7 @@ func ExecInput(name, input string, args ...string) error {
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 	if err := out.run(cmd); err != nil {
-		return fmt.Errorf("%w: %s", err, strings.TrimSpace(out.String()))
+		return saying(err, out.String())
 	}
 	return nil
 }
@@ -730,10 +744,7 @@ func streamLines(r io.Reader, onLine func(line []byte)) {
 // waited waits for cmd, and says what it said on stderr when it failed.
 func waited(cmd *exec.Cmd, errs *tail) error {
 	if err := cmd.Wait(); err != nil {
-		if said := strings.TrimSpace(errs.String()); said != "" {
-			return fmt.Errorf("%w: %s", err, said)
-		}
-		return err
+		return saying(err, errs.String())
 	}
 	return nil
 }
@@ -836,7 +847,7 @@ func SetGitHubSecret(name, token string) error {
 	cmd := command("secret", "set", "github", "--sandbox", name)
 	cmd.Stdin = strings.NewReader(token)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("sbx secret set github --sandbox %s: %w: %s", name, err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("sbx secret set github --sandbox %s: %w", name, saying(err, string(out)))
 	}
 	return nil
 }
@@ -845,7 +856,7 @@ func SetGitHubSecret(name, token string) error {
 // a global one alone.
 func RemoveGitHubSecret(name string) error {
 	if out, err := command("secret", "rm", "github", "--sandbox", name, "-f").CombinedOutput(); err != nil {
-		return fmt.Errorf("sbx secret rm github --sandbox %s: %w: %s", name, err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("sbx secret rm github --sandbox %s: %w", name, saying(err, string(out)))
 	}
 	return nil
 }
@@ -883,7 +894,7 @@ func SetAnthropicKey(ctx context.Context, key string) error {
 	cmd.Stderr = &out
 	if err := out.run(cmd); err != nil {
 		said := strings.TrimSpace(strings.ReplaceAll(out.String(), key, "…"))
-		return fmt.Errorf("sbx secret set anthropic: %w: %s", err, said)
+		return fmt.Errorf("sbx secret set anthropic: %w", saying(err, said))
 	}
 	return nil
 }
