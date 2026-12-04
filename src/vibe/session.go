@@ -186,13 +186,18 @@ func stoppedUnderSession(name string, code int, reached bool) bool {
 // has invalid claims: token is expired" to go on. A check that can't be made
 // says nothing — it's only ever a hint.
 func warnIfClockIsOff() {
-	skew, err := clockskew.Skew()
-	if err != nil {
-		return
-	}
-	if w := clockskew.Warning(skew); w != "" {
+	if w := clockWarning(); w != "" {
 		note("WARNING: %s", w)
 	}
+}
+
+// clockWarning says what is wrong with this machine's clock, or "" when it is right or can't be checked.
+func clockWarning() string {
+	skew, err := clockskew.Skew()
+	if err != nil {
+		return ""
+	}
+	return clockskew.Warning(skew)
 }
 
 // remindOfInstructions says, as the session starts, where the user's

@@ -897,7 +897,10 @@ card) a failed prompt does, without a prompt. Any vibe command run on a terminal
 command finds sbx signed out of Docker (`vibe -c`, `--stop`, `--list`, a start, a rebuild) offers `sbx login` there, and once
 you are signed in runs that sbx command again, once: if it fails again, vibe says so and stops, rather than asking again. It is
 offered at most once per vibe command, and not once the page is up (the page asks sbx on its own, and a terminal session may
-hold the terminal): the page's Sign-in card is for that.
+hold the terminal): the page's Sign-in card is for that. A sign-in sbx can't make because the one it holds has expired
+("token has invalid claims: token is expired") has vibe sign sbx out and in again for you, unless this machine's clock is off
+(checked against github.com's): every token Docker hands out then looks expired on arrival, in the same words, so vibe says to
+fix the date, time or timezone instead, and leaves your sandboxes running.
 
 The page follows your system's light or dark setting. To have it differ (to try the other theme without changing your whole
 desktop), the power menu at the top right ends with **System theme** (the default), **Dark theme** and **Light theme**: the

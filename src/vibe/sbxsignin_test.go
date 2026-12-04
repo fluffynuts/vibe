@@ -23,6 +23,8 @@ type fakeSbxSignIn struct {
 	messages  []string
 	// explained are the lines said so as to stand out (yellow, on a terminal).
 	explained []string
+	// clockOff is what the clock check says ("" for a clock that's right).
+	clockOff string
 }
 
 func (f *fakeSbxSignIn) run() bool {
@@ -47,6 +49,7 @@ func (f *fakeSbxSignIn) run() bool {
 		},
 		say:     func(line string) { f.messages = append(f.messages, line) },
 		explain: func(line string) { f.explained = append(f.explained, line) },
+		clock:   func() string { return f.clockOff },
 	})
 }
 
@@ -118,5 +121,19 @@ func TestAnotherFailedSignInSignsNothingOut(t *testing.T) {
 	f := &fakeSbxSignIn{picked: true, pick: 0, loginErr: errors.New("sbx login ended with exit code 1")}
 	if f.run() || f.logouts != 0 {
 		t.Errorf("logouts %d", f.logouts)
+	}
+}
+
+// A clock that is off makes every token Docker hands out look expired on arrival ("token has invalid claims: token is
+// expired"), the same words as a stale sign-in: signing out mends nothing then (and stops the sandboxes), so the clock is
+// named instead (seen in a Windows VM whose timezone was wrong, signing in failing again and again).
+func TestAnExpiredTokenWithTheClockOffNamesTheClockAndSignsNothingOut(t *testing.T) {
+	f := &fakeSbxSignIn{after: "[]", picked: true, pick: 0, clockOff: "this machine's clock is about 10h0m0s behind the real time",
+		loginErrs: []error{fmt.Errorf("sbx login ended with exit code 1: %w", sbxrun.ErrStaleSignIn)}}
+	if f.run() || f.logouts != 0 || f.logins != 1 {
+		t.Fatalf("logouts %d, logins %d: want no sign-out, and no second try", f.logouts, f.logins)
+	}
+	if why := strings.Join(f.explained, "\n"); !strings.Contains(why, "clock") {
+		t.Errorf("the clock isn't named so as to stand out: explained %q, said %q", why, f.said())
 	}
 }

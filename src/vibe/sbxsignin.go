@@ -22,6 +22,8 @@ type sbxSignInSteps struct {
 	say     func(line string)
 	// explain says a line that must stand out from sbx's own output around it: what vibe is doing for the user, and why.
 	explain func(line string)
+	// clock says what is wrong with this machine's clock, or "" when it is right or can't be checked.
+	clock func() string
 }
 
 // realSbxSignInSteps are the terminal's, and sbx's, answers to the sign-in offer.
@@ -33,6 +35,7 @@ func realSbxSignInSteps() sbxSignInSteps {
 		recheck: func(ctx context.Context) (string, error) { return probeWithin(ctx, "ls") },
 		say:     func(line string) { note("%s", line) },
 		explain: func(line string) { noteAs(line, paint(colorQuestion, line)) },
+		clock:   clockWarning,
 	}
 }
 
@@ -59,6 +62,12 @@ func offerSbxSignIn(ctx context.Context, s sbxSignInSteps) bool {
 	}
 	err := s.login()
 	if errors.Is(err, sbxrun.ErrStaleSignIn) {
+		// A clock that is off makes every token look expired on arrival, in the same words: signing out wouldn't mend it,
+		// and would stop the sandboxes.
+		if off := s.clock(); off != "" {
+			s.explain("  " + off)
+			return false
+		}
 		// sbx can't sign in over an expired sign-in it still holds, and says nothing of the way out (docker/sbx-releases
 		// issue #958): signing out first clears it.
 		s.explain("  sbx still holds an expired sign-in, which it can't sign in over (docker/sbx-releases issue #958): signing out first, which stops any sandboxes running, then signing in again")
