@@ -10,6 +10,7 @@ import (
 	"vibe/internal/cliargs"
 	"vibe/internal/layout"
 	"vibe/internal/running"
+	"vibe/internal/sbxrun"
 	"vibe/internal/state"
 )
 
@@ -176,5 +177,18 @@ func TestAStartGoesOnAfterSbxIsGotReady(t *testing.T) {
 	}
 	if readied != 1 || headless.started != 1 {
 		t.Errorf("sbx got ready %d times, then the start was made %d times: want once each", readied, headless.started)
+	}
+}
+
+// From the page's start on, nobody is asked to sign sbx in: the page asks sbx on its own, and a terminal session may hold the
+// terminal; a sign-in offered then would land over either.
+func TestStartingThePageStopsSignInsBeingOffered(t *testing.T) {
+	lay := updateLayout(t)
+	was := sbxrun.SignIn
+	t.Cleanup(func() { sbxrun.SignIn = was })
+	sbxrun.SignIn = func() bool { t.Error("offered"); return false }
+	startCompanion(lay, cliargs.Args{}, "no-such-sandbox")
+	if sbxrun.SignIn != nil {
+		t.Error("the sign-in is still offered once the page has started")
 	}
 }

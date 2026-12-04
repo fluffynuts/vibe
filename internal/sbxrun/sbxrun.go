@@ -67,6 +67,17 @@ func ParseAgents(help string) []string {
 // captureOutContext runs sbx with args and returns what it printed, stdout
 // and stderr together, killing sbx if ctx is cancelled.
 func captureOutContext(ctx context.Context, args ...string) (string, error) {
+	var said string
+	err := againAfterSignIn(func() (string, error) {
+		var err error
+		said, err = captureOnce(ctx, args...)
+		return said, err
+	})
+	return said, err
+}
+
+// captureOnce is captureOutContext without the sign-in offered: sbx run once.
+func captureOnce(ctx context.Context, args ...string) (string, error) {
 	cmd := cancellable(ctx, args...)
 	var out capped
 	cmd.Stdout = &out
@@ -78,7 +89,12 @@ func captureOutContext(ctx context.Context, args ...string) (string, error) {
 // captureSplitContext is captureOutContext, keeping what sbx prints on
 // stderr apart from stdout, for output that's read as data.
 func captureSplitContext(ctx context.Context, args ...string) (stdout, stderr string, err error) {
-	return split(cancellable(ctx, args...))
+	err = againAfterSignIn(func() (string, error) {
+		var err error
+		stdout, stderr, err = split(cancellable(ctx, args...))
+		return stderr, err
+	})
+	return stdout, stderr, err
 }
 
 // split runs cmd, giving what it printed on stdout and on stderr apart.
@@ -160,10 +176,28 @@ func runInherit(args ...string) (int, error) {
 // outright. Either way vibe gets to finish up (saving the agent's memories,
 // say) once sbx has gone.
 func runInheritUntil(stop <-chan struct{}, args ...string) (int, error) {
+	var code int
+	err := againAfterSignIn(func() (string, error) {
+		var seen tail
+		var err error
+		code, err = runInheritOnce(stop, &seen, args...)
+		if err == nil && code != 0 {
+			err = failedCode(code)
+		}
+		return seen.String(), err
+	})
+	if _, ended := err.(failedCode); ended {
+		err = nil
+	}
+	return code, err
+}
+
+// runInheritOnce is runInheritUntil, once, keeping the end of what sbx printed on stderr in seen.
+func runInheritOnce(stop <-chan struct{}, seen *tail, args ...string) (int, error) {
 	cmd := command(args...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stderr = watching(os.Stderr, seen)
 	var tty *term.State
 	if stop != nil {
 		tty, _ = term.GetState(int(os.Stdin.Fd()))
@@ -386,11 +420,6 @@ func Create(ctx context.Context, opts CreateOpts) error {
 	args = append(args, opts.Agent, opts.Target)
 	args = append(args, opts.Mounts...)
 
-	cmd := cancellable(ctx, args...)
-	if !opts.NoInput {
-		cmd.Stdin = os.Stdin
-	}
-	outputTo(cmd, opts.Output)
 	if opts.StillWorking != nil {
 		started := time.Now()
 		done := make(chan struct{})
@@ -411,16 +440,27 @@ func Create(ctx context.Context, opts CreateOpts) error {
 		// Not returned from until the ticker is stopped: nothing is said after the create ends.
 		defer func() { close(done); <-stopped }()
 	}
-	return cmd.Run()
+	return againAfterSignIn(func() (string, error) {
+		cmd := cancellable(ctx, args...)
+		if !opts.NoInput {
+			cmd.Stdin = os.Stdin
+		}
+		var seen tail
+		outputSeen(cmd, opts.Output, &seen)
+		err := cmd.Run()
+		return seen.String(), err
+	})
 }
 
-// outputTo sends what cmd prints to out, or to the terminal when out is nil.
-func outputTo(cmd *exec.Cmd, out io.Writer) {
+// outputSeen sends what cmd prints to out, or to the terminal when out is nil, keeping the end of what sbx says in seen: stderr's, on the terminal, and all of it in out,
+// which keeps stdout and stderr one stream, in the order sbx wrote them.
+func outputSeen(cmd *exec.Cmd, out io.Writer, seen *tail) {
 	if out == nil {
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		cmd.Stdout, cmd.Stderr = os.Stdout, watching(os.Stderr, seen)
 		return
 	}
-	cmd.Stdout, cmd.Stderr = out, out
+	both := watching(out, seen)
+	cmd.Stdout, cmd.Stderr = both, both
 }
 
 // cancellable is sbx with args, ended when ctx ends. It is also kept apart
@@ -614,9 +654,13 @@ func Remove(ctx context.Context, name string, force bool, out io.Writer) error {
 		args = append(args, "-f")
 	}
 	args = append(args, name)
-	cmd := cancellable(ctx, args...)
-	outputTo(cmd, out)
-	return cmd.Run()
+	return againAfterSignIn(func() (string, error) {
+		cmd := cancellable(ctx, args...)
+		var seen tail
+		outputSeen(cmd, out, &seen)
+		err := cmd.Run()
+		return seen.String(), err
+	})
 }
 
 // ExecCapture runs a command inside the sandbox and returns combined output.
@@ -637,9 +681,14 @@ func ExecStdout(ctx context.Context, name string, args ...string) (string, error
 // ExecInputStdout runs a command inside the sandbox with input on its
 // stdin, returning its stdout alone; ctx ending kills it.
 func ExecInputStdout(ctx context.Context, name, input string, args ...string) (string, error) {
-	cmd := cancellable(ctx, append([]string{"exec", "-i", name, "--"}, args...)...)
-	cmd.Stdin = strings.NewReader(input)
-	stdout, stderr, err := split(cmd)
+	var stdout, stderr string
+	err := againAfterSignIn(func() (string, error) {
+		cmd := cancellable(ctx, append([]string{"exec", "-i", name, "--"}, args...)...)
+		cmd.Stdin = strings.NewReader(input)
+		var err error
+		stdout, stderr, err = split(cmd)
+		return stderr, err
+	})
 	return stdout, saying(err, stderr)
 }
 
@@ -862,9 +911,10 @@ func RemoveGitHubSecret(name string) error {
 }
 
 // Probe runs sbx with args and returns what it printed, stdout and stderr together, for reading one answer from it. It
-// is given no input, so a question sbx asks fails rather than waits; it is ended when ctx ends.
+// is given no input, so a question sbx asks fails rather than waits; it is ended when ctx ends. It offers no sign-in: its
+// callers read sbx's sign-in from its answer, and see to it themselves, and their short waits are for sbx, not a browser.
 func Probe(ctx context.Context, args ...string) (string, error) {
-	return captureOutContext(ctx, args...)
+	return captureOnce(ctx, args...)
 }
 
 // Login runs `sbx login` on the user's terminal, which shows an address and a code and waits until they have been used in a

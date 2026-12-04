@@ -893,8 +893,11 @@ printed for a wake that failed or was slow, whole but for control characters and
 `~/.vibe/sbx-wake.log` (it starts again at 256 KB), as the first and last failure of a run of tries and not each. A sandbox being
 waited for (at session start, and for its memories) is given up on at once when sbx is signed out. The page brought back into
 view wakes the sandbox, and one that finds sbx signed out is passed on to the page, which shows the same banner (and Admin
-card) a failed prompt does, without a prompt. `vibe --list` and `vibe --info`, which only read, offer `sbx login` on
-the terminal when sbx is signed out, and carry on once you are.
+card) a failed prompt does, without a prompt. Any vibe command run on a terminal (and not with `-f`) whose sbx
+command finds sbx signed out of Docker (`vibe -c`, `--stop`, `--list`, a start, a rebuild) offers `sbx login` there, and once
+you are signed in runs that sbx command again, once: if it fails again, vibe says so and stops, rather than asking again. It is
+offered at most once per vibe command, and not once the page is up (the page asks sbx on its own, and a terminal session may
+hold the terminal): the page's Sign-in card is for that.
 
 The page follows your system's light or dark setting. To have it differ (to try the other theme without changing your whole
 desktop), the power menu at the top right ends with **System theme** (the default), **Dark theme** and **Light theme**: the

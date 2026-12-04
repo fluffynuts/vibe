@@ -410,6 +410,9 @@ func permissionModeFor(inst state.Instance, kept profileChoice) *companion.Permi
 // cancel ends what the page has under way (see companion.Server.Cancel), for
 // 'vibe --cancel'; with no page served by this vibe, it ends nothing.
 func startCompanion(lay layout.Layout, args cliargs.Args, name string) (stop func(), serving bool, cancel func() []string, authors *authorDesk) {
+	// From here the page shares the process, asking sbx on its own, and then a terminal session may hold the terminal: nobody is
+	// to be asked to sign sbx in over either. The start has already got sbx ready (ensureSbxReady).
+	sbxrun.SignIn = nil
 	stop = func() {}
 	cancel = func() []string { return nil }
 	vibeHome := lay.Home

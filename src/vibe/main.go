@@ -221,11 +221,6 @@ func main() {
 		note("waiting for %s: another program (a virus scanner, say) has it open", pathresolve.Tilde(path))
 	}
 	err := run(os.Args[1:])
-	if err != nil {
-		if args, parseErr := cliargs.Parse(os.Args[1:]); parseErr == nil && retryAfterSignIn(err, args, interactive(), realSbxSignInSteps()) {
-			err = run(os.Args[1:])
-		}
-	}
 	termtitle.Restore()
 	session.Release()
 	if err != nil {
@@ -265,6 +260,10 @@ func run(argv []string) error {
 	}
 	if args.UpdateStrategy != "" && !args.Install && !args.Upgrade && !args.Downgrade {
 		return fmt.Errorf("--update-strategy only applies to --install, --upgrade and --downgrade")
+	}
+	if !args.Force && interactive() {
+		// Any sbx command that finds sbx signed out of Docker offers the sign-in, then runs again, once (see sbxrun.SignIn).
+		sbxrun.SignIn = signInOnTheTerminal
 	}
 	if args.ExclusiveActions() > 1 {
 		return fmt.Errorf("--migrate, --stop, --stop-all, --ssh, --re-init, --re-create, --re-compose, --restore, --list, --install, --upgrade, --downgrade, --install-sbx, --cleanup, --delete, --info, --setup, --git-token, --batch-git-token, --update-sandboxes, --manage and --headless are mutually exclusive (--headless goes with --re-init, --re-create and --re-compose alone: the rebuild, then headless)")

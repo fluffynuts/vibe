@@ -93,7 +93,7 @@ func ensureSbxReady() {
 		probe:       func(ctx context.Context) (string, error) { return probeWithin(ctx, "ls") },
 		policyProbe: func(ctx context.Context) (string, error) { return probeWithin(ctx, "policy", "ls") },
 		policy:      func(ctx context.Context) bool { return askNetworkPolicy(ctx, realNetworkPolicySteps()) },
-		signIn:      func(ctx context.Context) bool { return offerSbxSignIn(ctx, realSbxSignInSteps()) },
+		signIn:      func(context.Context) bool { return sbxrun.OfferSignIn() },
 	}.run(ctx)
 }
 

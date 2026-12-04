@@ -1,0 +1,130 @@
+package sbxrun
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"vibe/internal/sbxtest"
+)
+
+// signedOutSbx puts an sbx on PATH that says it isn't signed in to Docker until a file named signed-in is beside it, which
+// the sign-in it returns makes (or, with works false, doesn't); calls counts the sbx commands run.
+func signedOutSbx(t *testing.T, works bool) (signIn func() bool, offered *int, calls func() int) {
+	t.Helper()
+	dir := sbxtest.OnPath(t, `here="$(dirname "$0")"
+echo x >>"$here/calls"
+if [ ! -f "$here/signed-in" ]; then echo "error: not signed in to Docker" >&2; echo "  try: sbx login" >&2; exit 1; fi
+[ "$1" = ls ] && { echo '[]'; exit 0; }
+echo "done $*"
+exit 0
+`)
+	n := 0
+	offered = &n
+	signIn = func() bool {
+		n++
+		if works {
+			os.WriteFile(filepath.Join(dir, "signed-in"), nil, 0o644)
+		}
+		return true
+	}
+	calls = func() int {
+		data, _ := os.ReadFile(filepath.Join(dir, "calls"))
+		return strings.Count(string(data), "x")
+	}
+	return signIn, offered, calls
+}
+
+func withSignInOffered(t *testing.T, signIn func() bool) {
+	t.Helper()
+	was := SignIn
+	SignIn = signIn
+	signInOffered.Store(false)
+	t.Cleanup(func() { SignIn = was; signInOffered.Store(false) })
+}
+
+// Try, fail, fix, retry once: an sbx command that finds sbx signed out of Docker offers the sign-in, and is run again once it
+// has been made (the user: vibe -c refused for Docker's sign-in, which only a whole new vibe got past).
+func TestACommandThatFindsSbxSignedOutOffersTheSignInAndRunsAgain(t *testing.T) {
+	signIn, offered, calls := signedOutSbx(t, true)
+	withSignInOffered(t, signIn)
+	if _, err := Exists("box"); err != nil {
+		t.Fatalf("got %v", err)
+	}
+	if *offered != 1 || calls() != 2 {
+		t.Errorf("sign-in offered %d times, sbx run %d times: want once, then the command again", *offered, calls())
+	}
+}
+
+// A sign-in that didn't mend it isn't offered again, nor the command run a third time: the user is told, not kept going round.
+func TestASignInThatDoesNotMendItEndsWithWhatSbxSaidAndThatItWasTried(t *testing.T) {
+	signIn, offered, calls := signedOutSbx(t, false)
+	withSignInOffered(t, signIn)
+	said, err := captureOutContext(t.Context(), "ls")
+	if err == nil || !strings.Contains(said, "not signed in") || !strings.Contains(err.Error(), "signed in") || !strings.Contains(err.Error(), "again") {
+		t.Fatalf("said %q, got %v", said, err)
+	}
+	if _, err := captureOutContext(t.Context(), "ls"); err == nil {
+		t.Fatal("worked")
+	}
+	if *offered != 1 || calls() != 3 {
+		t.Errorf("sign-in offered %d times, sbx run %d times: want once, and no more than one retry", *offered, calls())
+	}
+}
+
+// Where nobody can be asked (the page, a headless vibe, -f), SignIn isn't set: the command fails as sbx said, once.
+func TestWithNobodyToAskASignedOutCommandFailsAsSbxSaid(t *testing.T) {
+	_, _, calls := signedOutSbx(t, true)
+	withSignInOffered(t, nil)
+	if said, err := captureOutContext(t.Context(), "ls"); err == nil || !strings.Contains(said, "not signed in") {
+		t.Fatalf("said %q, got %v", said, err)
+	}
+	if calls() != 1 {
+		t.Errorf("sbx run %d times", calls())
+	}
+}
+
+// Any other failure isn't a sign-in's to mend: nothing is offered, nothing run again.
+func TestAnotherFailureOffersNoSignIn(t *testing.T) {
+	sbxtest.OnPath(t, `echo "error: something else" >&2
+exit 1
+`)
+	n := 0
+	withSignInOffered(t, func() bool { n++; return true })
+	if _, err := captureOutContext(t.Context(), "ls"); err == nil || n != 0 {
+		t.Fatalf("got %v, offered %d times", err, n)
+	}
+}
+
+// What a sandbox's command prints is the agent's to make: "not signed in" there (its own program's) is not sbx's, and offers nothing.
+func TestASandboxsOwnWordsAboutSigningInOfferNothing(t *testing.T) {
+	sbxtest.OnPath(t, `echo "you are not signed in to the app"
+exit 1
+`)
+	n := 0
+	withSignInOffered(t, func() bool { n++; return true })
+	if _, err := ExecStdout(t.Context(), "box", "app"); err == nil || n != 0 {
+		t.Fatalf("got %v, offered %d times", err, n)
+	}
+}
+
+// A command attached to the terminal (stop, a session) is seen to fail for the sign-in too: sbx's words go to the terminal and
+// are read as they pass.
+func TestACommandOnTheTerminalThatFindsSbxSignedOutIsRunAgainAfterTheSignIn(t *testing.T) {
+	signIn, offered, calls := signedOutSbx(t, true)
+	withSignInOffered(t, signIn)
+	code, err := Stop("box")
+	if err != nil || code != 0 || *offered != 1 || calls() != 2 {
+		t.Fatalf("code %d, err %v; offered %d, run %d times", code, err, *offered, calls())
+	}
+}
+
+// Probe reads sbx's answer for callers that see to the sign-in themselves (the card, getting sbx ready): it offers none.
+func TestAProbeOffersNoSignIn(t *testing.T) {
+	signIn, offered, calls := signedOutSbx(t, true)
+	withSignInOffered(t, signIn)
+	if said, err := Probe(t.Context(), "ls"); err == nil || !strings.Contains(said, "not signed in") || *offered != 0 || calls() != 1 {
+		t.Fatalf("said %q, err %v; offered %d, run %d times", said, err, *offered, calls())
+	}
+}

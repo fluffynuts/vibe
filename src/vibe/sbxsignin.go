@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"vibe/internal/sbxrun"
 	"vibe/internal/signin"
@@ -33,6 +34,14 @@ func realSbxSignInSteps() sbxSignInSteps {
 		say:     func(line string) { note("%s", line) },
 		explain: func(line string) { noteAs(line, paint(colorQuestion, line)) },
 	}
+}
+
+// signInOnTheTerminal is sbxrun.SignIn for a command run on a terminal: the sign-in offered, with as long as a browser sign-in
+// takes.
+func signInOnTheTerminal() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	return offerSbxSignIn(ctx, realSbxSignInSteps())
 }
 
 // offerSbxSignIn offers to sign sbx in to Docker, which it isn't, with the terminal as sbx's own command has it: an
