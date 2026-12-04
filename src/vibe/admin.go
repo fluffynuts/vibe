@@ -193,6 +193,10 @@ func (a *companionAdmin) sandboxState() string {
 }
 
 func (a *companionAdmin) do(ctx context.Context, action companion.AdminAction) error {
+	if companion.TakesTheSandboxAway(action.Kind) {
+		sandboxBeingChanged.Store(true)
+		defer sandboxBeingChanged.Store(false)
+	}
 	if pageActionStartsAVM(action.Kind) {
 		if err := vmCheck(); err != nil {
 			return err

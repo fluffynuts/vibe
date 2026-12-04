@@ -64,6 +64,10 @@ var adminKinds = map[string]bool{
 	AdminRestart: true,
 }
 
+// TakesTheSandboxAway says whether the Admin tab's action kind stops or removes the sandbox for a while (a stop, a restart, a
+// rebuild): what the host does on its own (the page's wake) leaves it alone until the action ends.
+func TakesTheSandboxAway(kind string) bool { return adminKinds[kind] }
+
 // adminSlow is, for each action, many times how long it normally takes.
 // Past it, the tab says the action may be stuck and what to check — and
 // keeps waiting: stopping sbx half-way through a rebuild could leave a

@@ -615,6 +615,10 @@ func noteBelowRepositoryTop(folder string) {
 // screen doesn't start it again then.
 var stoppedOnPurpose atomic.Bool
 
+// sandboxBeingChanged is set while the Admin tab stops, restarts, rebuilds, re-composes or restores the sandbox: it is gone or
+// stopped for a while, and the page coming back to the screen doesn't start it (see companionAdmin.do).
+var sandboxBeingChanged atomic.Bool
+
 // keepAwakeFor is what the companion page asks for while it's in view, and
 // the page's server while the agent is at work:
 // sbx stops a sandbox about a minute after nothing is attached to it, and
@@ -630,7 +634,7 @@ func keepAwakeFor(name string) func() string {
 		attachedMu.Lock()
 		busy := attached
 		attachedMu.Unlock()
-		if busy || stoppedOnPurpose.Load() {
+		if busy || stoppedOnPurpose.Load() || sandboxBeingChanged.Load() {
 			return ""
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), statusWithin)

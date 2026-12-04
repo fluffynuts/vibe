@@ -391,3 +391,13 @@ func TestTheAdminTabWantsAttentionForExpiredGitTokensNamingThem(t *testing.T) {
 		t.Errorf("the Admin tab's reasons: %v", got)
 	}
 }
+
+// What the host leaves alone while it runs (the page's wake): the jobs that take the sandbox away, not Start or the memories.
+func TestWhichAdminJobsTakeTheSandboxAway(t *testing.T) {
+	for kind, want := range map[string]bool{AdminStart: false, AdminMemories: false, AdminStop: true, AdminRestart: true,
+		AdminReInit: true, AdminReCompose: true, AdminRestore: true, "no-such-job": false} {
+		if got := TakesTheSandboxAway(kind); got != want {
+			t.Errorf("%s: %v, want %v", kind, got, want)
+		}
+	}
+}

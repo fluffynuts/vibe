@@ -203,6 +203,7 @@ func keepAwakeStandIns(t *testing.T, running, startWorks bool) *int {
 	t.Cleanup(func() {
 		runningNow, startSandboxForPage = oldRunning, oldStart
 		stoppedOnPurpose.Store(false)
+		sandboxBeingChanged.Store(false)
 		setAttached(false)
 	})
 	runningNow = func(context.Context, string) bool { return running }
@@ -262,6 +263,17 @@ func TestKeepingAwakeLeavesASandboxStoppedOnPurpose(t *testing.T) {
 	stoppedOnPurpose.Store(true)
 	if said := keepAwakeFor("box")(); *starts != 0 || said != "" {
 		t.Errorf("starts %d, said %q; want it left stopped", *starts, said)
+	}
+}
+
+// While the Admin tab rebuilds, re-composes, restores or restarts the sandbox, it is gone or stopped on purpose for a while:
+// the page waking it then tried to start one sbx had removed, and said "couldn't be started again for the page: … not found
+// … please report this" (seen on Windows, during a re-compose).
+func TestKeepingAwakeLeavesASandboxBeingChangedAlone(t *testing.T) {
+	starts := keepAwakeStandIns(t, false, true)
+	sandboxBeingChanged.Store(true)
+	if said := keepAwakeFor("box")(); *starts != 0 || said != "" {
+		t.Errorf("starts %d, said %q; want it left to the change under way", *starts, said)
 	}
 }
 
