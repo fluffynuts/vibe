@@ -1,6 +1,7 @@
 #!/bin/sh
-# vibe: description: Give git a pager the sandbox has, so git diff and git log work in its terminal (non-fatal)
+# vibe: description: Give git a pager, so git diff and log work (non-fatal)
 # vibe: user: 0
+# Give git a pager the sandbox has, so git diff and git log work in its terminal (non-fatal)
 #
 # Debian's git pages through `pager`, which the image hasn't: git diff in the sandbox's terminal failed ("cannot run pager").
 # The system's setting is the one made (/etc/gitconfig), so the user's own ~/.gitconfig still wins; a pager already set for

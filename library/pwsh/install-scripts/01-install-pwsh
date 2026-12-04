@@ -1,6 +1,7 @@
 #!/bin/sh
-# vibe: description: Install PowerShell 7 (pwsh) from its GitHub release, checked against a pinned checksum (non-fatal)
+# vibe: description: Install PowerShell 7 (checksum-pinned; non-fatal)
 # vibe: user: 0
+# Install PowerShell 7 (pwsh) from its GitHub release, checked against a pinned checksum (non-fatal)
 #
 # The release tarball has no folder of its own: it unpacks into whatever it is
 # given. So it goes into a folder of its own, pwsh is made executable (a tarball
