@@ -21,6 +21,8 @@ type fakeSbxSignIn struct {
 	logouts   int
 	asked     []string
 	messages  []string
+	// explained are the lines said so as to stand out (yellow, on a terminal).
+	explained []string
 }
 
 func (f *fakeSbxSignIn) run() bool {
@@ -43,7 +45,8 @@ func (f *fakeSbxSignIn) run() bool {
 			}
 			return f.after, errors.New("exit 1")
 		},
-		say: func(line string) { f.messages = append(f.messages, line) },
+		say:     func(line string) { f.messages = append(f.messages, line) },
+		explain: func(line string) { f.explained = append(f.explained, line) },
 	})
 }
 
@@ -100,9 +103,12 @@ func TestAStaleSignInIsSignedOutOfThenSignedInAgain(t *testing.T) {
 	if !f.run() || f.logouts != 1 || f.logins != 2 {
 		t.Fatalf("logouts %d, logins %d, said %q: want signed out once, then in again", f.logouts, f.logins, f.said())
 	}
+	// It stands out among sbx's own lines (its WARNs and its sign-in's address and code), so the user sees why sbx is signed in
+	// twice and why sandboxes stopped.
+	why := strings.Join(f.explained, "\n")
 	for _, want := range []string{"expired", "signing out", "stops", "#958"} {
-		if !strings.Contains(f.said(), want) {
-			t.Errorf("it doesn't say %q: %q", want, f.said())
+		if !strings.Contains(why, want) {
+			t.Errorf("it doesn't say %q so as to stand out: explained %q, said %q", want, why, f.said())
 		}
 	}
 }
