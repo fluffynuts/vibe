@@ -160,3 +160,21 @@ func TestRunStillRefusesHeadlessWithWhatItCantFollow(t *testing.T) {
 		}
 	}
 }
+
+// A start gets sbx ready first (a sign-in, maybe signing out and in again) and then goes on with what was asked: the user
+// asked to start a sandbox, not to sign in, and mustn't have to type vibe again.
+func TestAStartGoesOnAfterSbxIsGotReady(t *testing.T) {
+	lay, inst, calls := rebuildableSandbox(t)
+	t.Setenv("VIBE_HOME", lay.Home)
+	headless := standInForHeadless(t, calls)
+	readied := 0
+	was := getSbxReady
+	getSbxReady = func() { readied++ }
+	t.Cleanup(func() { getSbxReady = was })
+	if err := run([]string{"--headless", "--name", "box", inst.Target}); err != nil {
+		t.Fatalf("run = %v", err)
+	}
+	if readied != 1 || headless.started != 1 {
+		t.Errorf("sbx got ready %d times, then the start was made %d times: want once each", readied, headless.started)
+	}
+}

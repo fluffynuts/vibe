@@ -97,6 +97,9 @@ func ensureSbxReady() {
 	}.run(ctx)
 }
 
+// getSbxReady is ensureSbxReady, for a start; a variable so that tests can stand in for sbx's questions and see the start go on.
+var getSbxReady = ensureSbxReady
+
 // probeWithin is an sbx command, given sbxReadyWithin.
 func probeWithin(ctx context.Context, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, sbxReadyWithin)

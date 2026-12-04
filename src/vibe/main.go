@@ -365,7 +365,7 @@ func run(argv []string) error {
 	// rather than the first command failing with sbx's own words. Only for what starts or makes a sandbox, and nobody is
 	// asked with -f, or with no terminal.
 	if !args.Force && getsSbxReadyFirst(args) {
-		ensureSbxReady()
+		getSbxReady()
 	}
 
 	// Like cleanup, this is about sandboxes sbx holds, not a folder.
