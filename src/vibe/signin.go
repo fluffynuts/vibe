@@ -61,6 +61,9 @@ func checkSignIn(ctx context.Context, name, agent string, p signInProbes) signin
 		if t, ok := trials.of(name); ok {
 			status.AgentPart = signin.WithTrial(status.AgentPart, t)
 		}
+		if status.AgentPart.State == signin.Refused && mode == "apikey" {
+			status.AgentPart.Detail += " · this sandbox was made while sbx held an API key, which sbx hands it until it is rebuilt: a sign-in takes effect once it is"
+		}
 	}
 	return status
 }

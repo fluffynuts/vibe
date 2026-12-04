@@ -168,3 +168,50 @@ func TestARestartForANewSignInWaitsForWorkTheAgentLeftRunning(t *testing.T) {
 		t.Fatalf("code %d, body %v", code, body)
 	}
 }
+
+// A sandbox made while sbx held an API key keeps SBX_CRED_ANTHROPIC_MODE=apikey for good: sbx hands it that key whatever the
+// agent signs in with, through restarts (seen on Windows, 2026-12-04: apikey after the card's sign-in, a restart, and a stop and
+// start; none, and working, after a re-compose). A sign-in there rebuilds the sandbox instead.
+func TestASignInOnASandboxMadeForAnAPIKeyRebuildsIt(t *testing.T) {
+	s, f := restartServer()
+	s.cfg.SignInTrial.Mode = func(context.Context) string { return "apikey" }
+	code, body := send(t, s, "/api/signin/restart", `{"signedIn":true}`)
+	if code != http.StatusAccepted || body["rebuild"] != true {
+		t.Fatalf("code %d, body %v", code, body)
+	}
+	if kinds := restartsDone(t, f); len(kinds) != 1 || kinds[0] != AdminReInit {
+		t.Fatalf("done %v, want one rebuild", kinds)
+	}
+}
+
+// A key stored on the card is one sbx hands an apikey sandbox: a restart is enough, as is any sign-in on a sandbox of another mode.
+func TestOnlyASignInOnAnAPIKeySandboxRebuildsIt(t *testing.T) {
+	for _, c := range []struct{ mode, body string }{{"apikey", `{}`}, {"none", `{"signedIn":true}`}, {"", `{"signedIn":true}`}} {
+		s, f := restartServer()
+		mode := c.mode
+		s.cfg.SignInTrial.Mode = func(context.Context) string { return mode }
+		code, body := send(t, s, "/api/signin/restart", c.body)
+		if code != http.StatusAccepted || body["rebuild"] == true {
+			t.Fatalf("mode %q, %s: code %d, body %v", c.mode, c.body, code, body)
+		}
+		if kinds := restartsDone(t, f); len(kinds) != 1 || kinds[0] != AdminRestart {
+			t.Fatalf("mode %q, %s: done %v, want one restart", c.mode, c.body, kinds)
+		}
+	}
+}
+
+// Still refused after a restart, the page offers a rebuild, which is asked for outright; what it would stop is said first, as for
+// a restart, and says it is a rebuild.
+func TestARebuildCanBeAskedForAndWaitsForWhatIsRunning(t *testing.T) {
+	s, f := restartServer("a terminal session (vibe, PID 42)")
+	code, body := send(t, s, "/api/signin/restart", `{"rebuild":true}`)
+	if code != http.StatusConflict || body["rebuild"] != true {
+		t.Fatalf("code %d, body %v", code, body)
+	}
+	if code, _ := send(t, s, "/api/signin/restart", `{"rebuild":true,"anyway":true}`); code != http.StatusAccepted {
+		t.Fatalf("told to: code %d", code)
+	}
+	if kinds := restartsDone(t, f); len(kinds) != 1 || kinds[0] != AdminReInit {
+		t.Fatalf("done %v, want one rebuild", kinds)
+	}
+}

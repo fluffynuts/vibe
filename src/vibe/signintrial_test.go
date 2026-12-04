@@ -182,3 +182,27 @@ func TestAShellInTheSandboxIsNamedAsWhatARestartWouldStop(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// A sandbox made while sbx held an API key (SBX_CRED_ANTHROPIC_MODE=apikey) is handed it for good: refused there, the card says
+// that a sign-in takes effect only once the sandbox is rebuilt, beside the sign-in's own "Signed in." (the user: "Schrödinger's
+// auth", Refused and Signed in at once).
+func TestARefusalOnASandboxMadeForAnAPIKeySaysASignInNeedsARebuild(t *testing.T) {
+	t.Cleanup(func() { trials.forget("box") })
+	trials.record("box", signin.Trial{State: signin.TrialRefused, Detail: "Anthropic refused the agent's credentials (401)"})
+	card := func(mode string) signin.Part {
+		return checkSignIn(context.Background(), "box", "claude", signInProbes{
+			sbx:     func(context.Context) (string, error) { return "NAME\nbox", nil },
+			running: func(context.Context) (bool, bool) { return true, true },
+			claude: func(context.Context) (string, string, error) {
+				return mode, `{"loggedIn":true,"authMethod":"claude.ai"}`, nil
+			},
+		}).AgentPart
+	}
+	part := card("apikey")
+	if part.State != signin.Refused || !strings.Contains(part.Detail, "API key") || !strings.Contains(part.Detail, "rebuil") {
+		t.Fatalf("got %+v", part)
+	}
+	if part := card("none"); strings.Contains(part.Detail, "rebuil") {
+		t.Errorf("a sandbox of another mode is told to rebuild: %+v", part)
+	}
+}

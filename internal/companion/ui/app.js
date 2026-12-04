@@ -4255,32 +4255,53 @@
 
   // afterCredentialChange tries the agent after a sign-in (signedIn) or a key stored on the card. A sandbox keeps the credential
   // it started with, so one still refused is restarted to use the new one (at once, unless that would stop something running in
-  // it), then tried again.
+  // it), then tried again; the host rebuilds it instead where a restart can't do (see signInRestart).
   async function afterCredentialChange(signedIn) {
     await checkSignInNow()
     if ((state.agentTrial || {}).state === 'works') { if (signedIn) signedInGoOn(); return }
-    if ((state.agentTrial || {}).state === 'refused') await restartForSignIn(false, signedIn)
+    if ((state.agentTrial || {}).state === 'refused') await restartForSignIn({ signedIn })
   }
 
-  async function restartForSignIn(anyway, signedIn) {
-    const res = await api('/api/signin/restart', { method: 'POST', body: JSON.stringify(anyway ? { anyway: true } : {}) })
+  // REBUILD_WHY is why a sandbox is rebuilt rather than restarted: sbx fixes how it hands the agent its credential when it makes
+  // the sandbox, and one made while it held an API key is handed that key for good.
+  const REBUILD_WHY = 'this sandbox was made while sbx held an API key, and sbx hands it that key until it is rebuilt (a minute or two; the agent\'s memories are kept).'
+
+  // restartForSignIn asks the host to restart the sandbox (or rebuild it, asked for outright with rebuild, or chosen by the host
+  // after a sign-in), saying what that would stop first, then tries the agent again.
+  async function restartForSignIn(how) {
+    const body = {}
+    for (const k of ['signedIn', 'rebuild', 'anyway']) if (how[k]) body[k] = true
+    const res = await api('/api/signin/restart', { method: 'POST', body: JSON.stringify(body) })
     if (res.status === 409 && Array.isArray(res.body.busy)) {
+      const rebuild = !!res.body.rebuild
+      const why = rebuild
+        ? 'Anthropic still refuses the agent: ' + REBUILD_WHY + ' A rebuild stops '
+        : 'Anthropic still refuses the agent: this sandbox uses the credential it started with, and restarting it uses the new one. A restart stops '
       const status = $('signin-status')
       status.replaceChildren(
-        el('span', { text: 'Anthropic still refuses the agent: this sandbox uses the credential it started with, and restarting it uses the new one. A restart stops ' + res.body.busy.join(', ') + '. ' }),
-        el('button', { type: 'button', class: 'small', text: 'Restart now', onclick: () => restartForSignIn(true, signedIn) }))
+        el('span', { text: why + res.body.busy.join(', ') + '. ' }),
+        el('button', { type: 'button', class: 'small', text: rebuild ? 'Rebuild now' : 'Restart now', onclick: () => restartForSignIn(Object.assign({}, how, { anyway: true })) }))
       status.hidden = false
       return
     }
-    if (!res.ok) { signInProblem("Couldn't restart the sandbox: " + (res.body.error || 'HTTP ' + res.status)); return }
-    signInProblem('Restarting the sandbox, so that it uses the new sign-in…')
+    const what = (res.body && res.body.rebuild) ? 'rebuild' : 'restart'
+    if (!res.ok) { signInProblem("Couldn't " + what + ' the sandbox: ' + (res.body.error || 'HTTP ' + res.status)); return }
+    signInProblem(what === 'rebuild'
+      ? 'Rebuilding the sandbox, so that it uses the new sign-in: ' + REBUILD_WHY
+      : 'Restarting the sandbox, so that it uses the new sign-in…')
     await adminJobDone()
     await checkSignInNow()
     if ((state.agentTrial || {}).state === 'works') {
-      toast('The sandbox restarted, and the agent answers.')
-      if (signedIn) signedInGoOn()
+      toast(what === 'rebuild' ? 'The sandbox was rebuilt, and the agent answers.' : 'The sandbox restarted, and the agent answers.')
+      if (how.signedIn) signedInGoOn()
+    } else if (what === 'restart') {
+      const status = $('signin-status')
+      status.replaceChildren(
+        el('span', { text: 'Anthropic still refuses the agent after a restart. Rebuilding the sandbox gives it the credential sbx holds now (a minute or two; the agent\'s memories are kept). If sbx holds an API key, set a working one, or remove it with `sbx secret rm anthropic -f` and sign in. ' }),
+        el('button', { type: 'button', class: 'small', text: 'Rebuild now', onclick: () => restartForSignIn({ signedIn: how.signedIn, rebuild: true }) }))
+      status.hidden = false
     } else {
-      signInProblem('Anthropic still refuses the agent after a restart. If sbx holds an API key, set a working one, or remove it with `sbx secret rm anthropic -f` and sign in, then Check now.')
+      signInProblem('Anthropic still refuses the agent after a rebuild. If sbx holds an API key, set a working one, or remove it with `sbx secret rm anthropic -f` and sign in, then Check now.')
     }
   }
 

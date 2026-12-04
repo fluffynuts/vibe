@@ -102,7 +102,11 @@ async function signingInThen({ restart, found }) {
     routes: {
       '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, conversation: true, admin: true, signin: true, signinStart: true,
         signinTrial: true, agentTrial: { state: 'refused', detail: 'refused' }, attention: {} }),
-      '/api/admin': { state: 'running', info: '', job: { kind: 'restart', running: false } },
+      // What the card says while the restart (or rebuild) is waited for is kept, as the user would see it then.
+      '/api/admin': () => {
+        if (host.restarts.length && host.page) host.duringJob = host.page.$('signin-status').textContent
+        return { state: 'running', info: '', job: { kind: 'restart', running: false } }
+      },
       '/api/signin': () => ({ agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: REFUSED }),
       '/api/signin/start': (call) => { host.job = { kind: call.body.kind, running: true, done: false, ok: false, lines: [] }; return host.job },
       '/api/signin/job': () => host.job,
@@ -113,6 +117,7 @@ async function signingInThen({ restart, found }) {
     },
     storage: { 'vibe-companion-tab': 'admin' },
   })
+  host.page = p
   await p.settle()
   await p.click(p.button('Sign in', p.$('signin-agent')))
   host.job = { kind: 'agent', running: false, done: true, ok: true, lines: [] }
@@ -129,7 +134,7 @@ const REFUSED_TRY = { state: 'refused', detail: "Anthropic refused the agent's c
 test('a sign-in still refused restarts the sandbox, then tries again and goes on', async () => {
   const p = await signingInThen({ restart: () => ({ restarting: true }), found: [REFUSED_TRY, { state: 'works' }] })
   try {
-    assert.deepEqual(p.host.restarts, [{}])
+    assert.deepEqual(p.host.restarts, [{ signedIn: true }])
     assert.equal(p.sent('/api/signin/trial').length, 2, 'not tried again after the restart')
     assert.equal(p.$('panel-conversation').hidden, false)
   } finally { p.close() }
@@ -146,7 +151,53 @@ test('a restart that would stop something says what, and waits for Restart now',
     assert.ok(now, 'no Restart now')
     now.click()
     await p.settle()
-    assert.deepEqual(p.host.restarts, [{}, { anyway: true }])
+    assert.deepEqual(p.host.restarts, [{ signedIn: true }, { signedIn: true, anyway: true }])
+    assert.equal(p.$('panel-conversation').hidden, false)
+  } finally { p.close() }
+})
+
+// A sandbox made while sbx held an API key is handed it for good (SBX_CRED_ANTHROPIC_MODE=apikey), whatever the agent signs in
+// with: the host rebuilds it instead of restarting it, and the card says so, and why, while it does.
+test('a sign-in the host answers with a rebuild says so while it runs, then goes on', async () => {
+  const p = await signingInThen({ restart: () => ({ restarting: true, rebuild: true }), found: [REFUSED_TRY, { state: 'works' }] })
+  try {
+    assert.match(p.host.duringJob || '', /Rebuilding the sandbox/)
+    assert.match(p.host.duringJob, /API key/)
+    assert.equal(p.sent('/api/signin/trial').length, 2, 'not tried again after the rebuild')
+    assert.equal(p.$('panel-conversation').hidden, false)
+  } finally { p.close() }
+})
+
+test('a rebuild that would stop something says it is a rebuild, why, and waits for Rebuild now', async () => {
+  const p = await signingInThen({
+    restart: (body) => (body.anyway ? { restarting: true, rebuild: true } : { status: 409, body: { error: 'busy', busy: ['a terminal session (vibe, PID 42)'], rebuild: true } }),
+    found: [REFUSED_TRY, { state: 'works' }],
+  })
+  try {
+    const said = p.$('signin-status').textContent
+    assert.match(said, /API key/)
+    assert.match(said, /rebuil/i)
+    assert.match(said, /a terminal session \(vibe, PID 42\)/)
+    const now = p.button('Rebuild now', p.$('signin-status'))
+    assert.ok(now, 'no Rebuild now')
+    now.click()
+    await p.settle()
+    assert.deepEqual(p.host.restarts, [{ signedIn: true }, { signedIn: true, anyway: true }])
+    assert.equal(p.$('panel-conversation').hidden, false)
+  } finally { p.close() }
+})
+
+// A restart that didn't do (a sandbox's credential mode vibe couldn't read, or another way a sandbox holds on to its credential)
+// leaves a way on: a rebuild, offered with why, rather than only words.
+test('still refused after a restart, a rebuild is offered, and asked for outright', async () => {
+  const p = await signingInThen({ restart: (body) => ({ restarting: true, rebuild: !!body.rebuild }), found: [REFUSED_TRY, REFUSED_TRY, { state: 'works' }] })
+  try {
+    const now = p.button('Rebuild now', p.$('signin-status'))
+    assert.ok(now, 'no Rebuild now after a restart that did not do')
+    assert.match(p.$('signin-status').textContent, /memories/)
+    now.click()
+    await p.settle()
+    assert.deepEqual(p.host.restarts, [{ signedIn: true }, { signedIn: true, rebuild: true }])
     assert.equal(p.$('panel-conversation').hidden, false)
   } finally { p.close() }
 })
