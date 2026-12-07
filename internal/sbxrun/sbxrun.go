@@ -869,12 +869,18 @@ func (s *Session) Err() error {
 	return s.err
 }
 
-// tail keeps the last few kilobytes written to it.
-type tail struct{ buf []byte }
+// tail keeps the last few kilobytes written to it. It may be written to from two goroutines at once (a command's stdout and
+// stderr both copied to it).
+type tail struct {
+	mu  sync.Mutex
+	buf []byte
+}
 
 const tailSize = 4096
 
 func (t *tail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	t.buf = append(t.buf, p...)
 	if over := len(t.buf) - tailSize; over > 0 {
 		t.buf = t.buf[over:]
@@ -882,7 +888,11 @@ func (t *tail) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (t *tail) String() string { return string(t.buf) }
+func (t *tail) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return string(t.buf)
+}
 
 // SetGitHubSecret gives the sandbox token as its own GitHub secret, which
 // sbx's proxy adds to the sandbox's requests to GitHub — the token itself
@@ -927,7 +937,12 @@ func Login() error {
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = io.MultiWriter(os.Stdout, &said)
 	cmd.Stderr = io.MultiWriter(os.Stderr, &said)
+	// sbx login can start sbx's daemon, which keeps the output it was given: a second after sbx ends, its pipes are closed.
+	cmd.WaitDelay = time.Second
 	err := cmd.Run()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil
+	}
 	var exit *exec.ExitError
 	switch {
 	case errors.As(err, &exit) && staleSignIn(said.String()):
