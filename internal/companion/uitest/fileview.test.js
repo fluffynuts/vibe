@@ -9,7 +9,7 @@ const said = (seq, text) => ({ seq, kind: 'agent', agent: { type: 'assistant', m
 
 // filePage is a page whose conversation holds what the agent said, and whose host has files: path -> text, or a
 // { status, body } refusal.
-async function filePage(text, { files = {}, viewFiles = true, alsoListed = [], checkFails = false, found = {} } = {}) {
+async function filePage(text, { files = {}, viewFiles = true, alsoListed = [], checkFails = false, found = {}, namedFails = false } = {}) {
   const events = [{ seq: 1, kind: 'user', text: 'hi' }, said(2, text)]
   const routes = {
     '/api/state': { sandbox: 'box', sandboxTabs: true, conversation: true, viewFiles, attention: {} },
@@ -21,7 +21,13 @@ async function filePage(text, { files = {}, viewFiles = true, alsoListed = [], c
     '/api/workspace-files': (call) => {
       if (checkFails) return { status: 500, body: { error: 'boom' } }
       const asked = new URLSearchParams(call.query).getAll('path')
-      return { files: asked.filter((a) => a in files || alsoListed.includes(a)), found: Object.fromEntries(asked.filter((a) => a in found).map((a) => [a, found[a]])) }
+      return { files: asked.filter((a) => a in files || alsoListed.includes(a)) }
+    },
+    // Where each file named without its folder is, when the host finds one file of that name.
+    '/api/workspace-files/named': (call) => {
+      if (namedFails) return { status: 500, body: { error: 'boom' } }
+      const asked = new URLSearchParams(call.query).getAll('name')
+      return { found: Object.fromEntries(asked.filter((a) => a in found).map((a) => [a, found[a]])) }
     },
     '/api/workspace-file': (call) => {
       const path = new URLSearchParams(call.query).get('path')
@@ -656,6 +662,22 @@ test('a file named without its folder, found by the host, is a button that opens
     await p.settle()
     const opened = p.calls.filter((c) => c.path === '/api/workspace-file').map((c) => new URLSearchParams(c.query).get('path'))
     assert.deepEqual(opened, ['local-tasks/update-info.ts'])
+  } finally { p.close() }
+})
+
+// Names are asked on their own, after the paths, and only those that aren't files as written: their look walks the workspace,
+// and must never hold up the paths' buttons (review #183).
+test('names without a folder are asked apart, after the paths, and a failed ask leaves the paths their buttons', async () => {
+  const p = await filePage('`local-tasks/update-version.ts` and `update-info.ts` and `top.md`.', {
+    files: { 'local-tasks/update-version.ts': 'a', 'top.md': 'b' },
+    namedFails: true,
+  })
+  try {
+    assert.deepEqual(refs(p), ['local-tasks/update-version.ts', 'top.md'])
+    const named = p.calls.filter((c) => c.path === '/api/workspace-files/named').map((c) => new URLSearchParams(c.query).getAll('name'))
+    assert.deepEqual(named, [['update-info.ts']])
+    const order = p.calls.map((c) => c.path).filter((x) => x.startsWith('/api/workspace-files'))
+    assert.deepEqual(order, ['/api/workspace-files', '/api/workspace-files/named'])
   } finally { p.close() }
 })
 

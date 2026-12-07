@@ -31,13 +31,13 @@ func filesNamed(dir string, names []string) (map[string][]string, error) {
 	for _, e := range idx.Entries {
 		tracked[e.Name] = true
 	}
-	untracked, err := r.untrackedPaths(tracked)
-	if err != nil {
-		return nil, err
-	}
 	prefix := ""
 	if from, err := filepath.Rel(realPath(r.top), realPath(dir)); err == nil && from != "." {
 		prefix = filepath.ToSlash(from) + "/"
+	}
+	untracked, err := r.untrackedPathsUnder(tracked, prefix)
+	if err != nil {
+		return nil, err
 	}
 	wanted := map[string]bool{}
 	for _, n := range names {

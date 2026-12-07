@@ -2,8 +2,10 @@ package review
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 )
 
@@ -36,5 +38,23 @@ func TestFilesAreFoundByNameAsGitSeesThem(t *testing.T) {
 	got, err = FilesNamed(ctx, filepath.Join(dir, "src"), []string{"app.ts"})
 	if err != nil || !reflect.DeepEqual(got, map[string][]string{"app.ts": {"app.ts"}}) {
 		t.Errorf("from src: got %q, %v", got, err)
+	}
+}
+
+// Asked from a folder inside the repository, only that folder is walked (its parents' ignore files still apply): a big
+// repository around a small workspace isn't walked for every name (review #183). A folder beside it that can't be read shows it.
+func TestFilesAreFoundByNameWalkingOnlyTheFolderAskedAbout(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a folder this user can't read")
+	}
+	dir := repo(t, map[string]string{"src/app.ts": "a", "elsewhere/big.ts": "b"})
+	shut := filepath.Join(dir, "elsewhere")
+	if err := os.Chmod(shut, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(shut, 0o755) })
+	got, err := FilesNamed(context.Background(), filepath.Join(dir, "src"), []string{"app.ts"})
+	if err != nil || !reflect.DeepEqual(got, map[string][]string{"app.ts": {"app.ts"}}) {
+		t.Errorf("got %q, %v", got, err)
 	}
 }

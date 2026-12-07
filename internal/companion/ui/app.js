@@ -7211,27 +7211,46 @@
     nodes.forEach((n) => n.classList.remove('file-candidate'))
     const paths = Array.from(new Set(nodes.map((n) => n.dataset.path)))
     const files = new Set()
-    // A name without its folder the host found one file for (the agent's "update-info.ts", beside
-    // "local-tasks/update-version.ts"): where that file is.
-    const found = new Map()
     for (let i = 0; i < paths.length; i += FILES_PER_ASK) {
       try {
         const res = await api('/api/workspace-files?' + paths.slice(i, i + FILES_PER_ASK).map((p) => 'path=' + encodeURIComponent(p)).join('&'))
-        if (res.ok && res.body.found && typeof res.body.found === 'object') {
-          for (const [name, at] of Object.entries(res.body.found)) if (typeof at === 'string') found.set(name, at)
-        }
         if (res.ok && Array.isArray(res.body.files)) res.body.files.forEach((f) => files.add(f))
         else console.warn("vibe couldn't tell which paths are files it can show:", res.body && res.body.error)
       } catch (err) {
         console.warn("vibe couldn't tell which paths are files it can show:", err.message)
       }
     }
+    const left = drawFileRefs(nodes, (path) => files.has(path) ? path : null)
+    // A name without its folder (the agent's "update-info.ts", beside "local-tasks/update-version.ts") is looked for apart, and
+    // after: the host walks the workspace for it, which must never hold up the paths' buttons. Where it found one file of that
+    // name, the name shows that file.
+    const names = Array.from(new Set(left.map((n) => n.dataset.path).filter((p) => p && !/[\\/]/.test(p))))
+    if (!names.length) return
+    const found = new Map()
+    for (let i = 0; i < names.length; i += FILES_PER_ASK) {
+      try {
+        const res = await api('/api/workspace-files/named?' + names.slice(i, i + FILES_PER_ASK).map((p) => 'name=' + encodeURIComponent(p)).join('&'))
+        if (res.ok && res.body.found && typeof res.body.found === 'object') {
+          for (const [name, at] of Object.entries(res.body.found)) if (typeof at === 'string') found.set(name, at)
+        } else console.warn("vibe couldn't look for files by name:", res.body && res.body.error)
+      } catch (err) {
+        console.warn("vibe couldn't look for files by name:", err.message)
+      }
+    }
+    drawFileRefs(left, (path) => found.get(path) || null)
+  }
+
+  // drawFileRefs makes each of nodes whose path where gives a file a button showing that file, and gives back those it didn't.
+  function drawFileRefs(nodes, where) {
+    const left = []
     for (const n of nodes) {
-      const path = files.has(n.dataset.path) ? n.dataset.path : found.get(n.dataset.path)
-      if (!n.isConnected || !path) continue
+      const path = where(n.dataset.path)
+      if (!n.isConnected) continue
+      if (!path) { left.push(n); continue }
       const at = n.dataset.from ? { from: Number(n.dataset.from), to: Number(n.dataset.to) } : null
       n.replaceWith(fileRef(path, n.dataset.label || n.textContent, !n.dataset.label, at))
     }
+    return left
   }
 
   // fileRef is a path the agent named, as a button showing that file over the conversation. It is never a

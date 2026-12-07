@@ -243,6 +243,8 @@ type Server struct {
 	// clip is where the clipboard page was last found to be published.
 	clip  clipboardAddress
 	clock func() time.Time
+	// namesSeen is what files named without their folder were found to be (see foundByName).
+	namesSeen namesSeen
 	// clipboardUpEvery is how often clearing the clipboard asks its page again while the page is still starting.
 	clipboardUpEvery time.Duration
 	// branchLookup reads the branch the review's folder is on (a variable for tests), and branchSeen is the last answer and when it
@@ -503,6 +505,7 @@ func (s *Server) apiRoutes() []apiRoute {
 		{"GET /api/review/file", s.serving(reviewFeature, s.reviewFile)},
 		{"GET /api/workspace-file", s.serving(fileFeature, s.workspaceFileHandler)},
 		{"GET /api/workspace-files", s.serving(fileFeature, s.workspaceFilesHandler)},
+		{"GET /api/workspace-files/named", s.serving(fileFeature, s.workspaceNamedHandler)},
 		{"POST /api/review/do", s.serving(reviewFeature, s.reviewDo)},
 		{"POST /api/review/ask", s.serving(reviewFeature, s.reviewAsk)},
 		{"POST /api/review/submit", s.serving(reviewFeature, s.reviewSubmit)},

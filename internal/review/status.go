@@ -197,6 +197,12 @@ func (r *repository) modeOf(info os.FileInfo, indexed filemode.FileMode) filemod
 // ignored (by .gitignore files, info/exclude and the excludes files git
 // reads), in path order; a folder that's ignored isn't gone into.
 func (r *repository) untrackedPaths(tracked map[string]bool) ([]string, error) {
+	return r.untrackedPathsUnder(tracked, "")
+}
+
+// untrackedPathsUnder is untrackedPaths for the folder under alone (a path from the repository's top, ending in "/"; "" for
+// all): only the folders on the way to it and in it are gone into, so their ignore files still apply.
+func (r *repository) untrackedPathsUnder(tracked map[string]bool, under string) ([]string, error) {
 	base, err := r.excludes()
 	if err != nil {
 		return nil, err
@@ -228,6 +234,9 @@ func (r *repository) untrackedPaths(tracked map[string]bool) ([]string, error) {
 			p := path.Join(folder, name)
 			at := append(parts[:len(parts):len(parts)], name)
 			if e.IsDir() {
+				if under != "" && !strings.HasPrefix(under, p+"/") && !strings.HasPrefix(p+"/", under) {
+					continue
+				}
 				if tracked[p] || ignored.Match(at, true) {
 					// A tracked folder is a submodule: its own repository.
 					continue
@@ -241,7 +250,7 @@ func (r *repository) untrackedPaths(tracked map[string]bool) ([]string, error) {
 				}
 				continue
 			}
-			if tracked[p] || ignored.Match(at, false) {
+			if tracked[p] || ignored.Match(at, false) || !strings.HasPrefix(p, under) {
 				continue
 			}
 			if e.Type().IsRegular() || e.Type()&os.ModeSymlink != 0 {

@@ -10,7 +10,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
+	"time"
 	"unicode/utf8"
 
 	"vibe/internal/review"
@@ -202,28 +204,48 @@ func (s *Server) workspaceFileHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // workspaceFilesHandler says which of the paths asked for (path=, repeated)
-// are files of the workspace the page can show, and (found) where a file
-// named without its folder is, when the workspace has one file of that name.
+// are files of the workspace the page can show.
 func (s *Server) workspaceFilesHandler(w http.ResponseWriter, r *http.Request) {
 	asked := r.URL.Query()["path"]
 	files := viewableFiles(s.cfg.Workspace, asked)
 	if files == nil {
 		files = []string{}
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{"files": files, "found": foundByName(r.Context(), s.cfg.Workspace, asked, files)})
+	writeJSON(w, http.StatusOK, map[string]interface{}{"files": files})
 }
 
-// foundByName is, for each name in asked with no folder that isn't a file at the workspace's top (shown), the one file of
-// that name the workspace has, which the page can show: an agent names the second of two files in one folder by its name
-// alone ("update-info.ts", beside "local-tasks/update-version.ts"). A name two files have isn't guessed at, nor is one in
-// what git ignores; a workspace that isn't a repository finds none, and the name is left as the agent wrote it.
-func foundByName(ctx context.Context, workspace string, asked, shown []string) map[string]string {
-	found := map[string]string{}
+// workspaceNamedHandler says (found) where each file named without its folder (name=, repeated) is, when the workspace has one
+// file of that name. It is asked apart from which paths are files, as it walks the workspace.
+func (s *Server) workspaceNamedHandler(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]interface{}{"found": s.foundByName(r.Context(), r.URL.Query()["name"])})
+}
+
+// filesNamedIn is review.FilesNamed: a variable for tests.
+var filesNamedIn = review.FilesNamed
+
+// namesKeptFor is how long the files a name was found to have are kept: a page names the same files message after message,
+// and each look is a walk of the workspace, while a file made since is found once it has passed.
+const namesKeptFor = 10 * time.Second
+
+// namesSeen is what names were found to be, and when.
+type namesSeen struct {
+	mu    sync.Mutex
+	paths map[string][]string
+	at    map[string]time.Time
+}
+
+// foundByName is, for each name in asked with no folder that isn't a file at the workspace's top, the one file of that name
+// the workspace has, which the page can show: an agent names the second of two files in one folder by its name alone
+// ("update-info.ts", beside "local-tasks/update-version.ts"). A name two files have isn't guessed at, nor is one in what git
+// ignores; a workspace that isn't a repository finds none, and the name is left as the agent wrote it. What a name was found to
+// be is kept for namesKeptFor; a look that fails is said in the log.
+func (s *Server) foundByName(ctx context.Context, asked []string) map[string]string {
 	if len(asked) > maxCheckedPaths {
 		asked = asked[:maxCheckedPaths]
 	}
+	workspace := s.cfg.Workspace
 	there := map[string]bool{}
-	for _, p := range shown {
+	for _, p := range viewableFiles(workspace, asked) {
 		there[p] = true
 	}
 	var names []string
@@ -232,16 +254,39 @@ func foundByName(ctx context.Context, workspace string, asked, shown []string) m
 			names = append(names, p)
 		}
 	}
-	if len(names) == 0 {
-		return found
+	seen := &s.namesSeen
+	seen.mu.Lock()
+	if seen.paths == nil {
+		seen.paths, seen.at = map[string][]string{}, map[string]time.Time{}
 	}
-	paths, err := review.FilesNamed(ctx, workspace, names)
-	if err != nil {
-		return found
+	now := s.clock()
+	var missing []string
+	for _, n := range names {
+		if at, ok := seen.at[n]; !ok || now.Sub(at) > namesKeptFor {
+			missing = append(missing, n)
+		}
 	}
-	for name, ps := range paths {
-		if len(ps) == 1 && len(viewableFiles(workspace, ps)) == 1 {
-			found[name] = ps[0]
+	seen.mu.Unlock()
+	if len(missing) > 0 {
+		paths, err := filesNamedIn(ctx, workspace, missing)
+		seen.mu.Lock()
+		if err != nil {
+			if s.cfg.Log != nil {
+				s.cfg.Log("looking for files by name in " + workspace + " failed: " + err.Error())
+			}
+		} else {
+			for _, n := range missing {
+				seen.paths[n], seen.at[n] = paths[n], now
+			}
+		}
+		seen.mu.Unlock()
+	}
+	found := map[string]string{}
+	seen.mu.Lock()
+	defer seen.mu.Unlock()
+	for _, n := range names {
+		if ps := seen.paths[n]; len(ps) == 1 && len(viewableFiles(workspace, ps)) == 1 {
+			found[n] = ps[0]
 		}
 	}
 	return found
