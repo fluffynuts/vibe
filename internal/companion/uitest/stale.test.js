@@ -234,3 +234,37 @@ test('a tidy-up that mends them all leaves no notice', async () => {
     assert.equal(shown(p, 'convo-stale'), false)
   } finally { p.close() }
 })
+
+// The turn's end comes from the conversation's poll, the stale projects from the state's: a turn that mended everything ends
+// before the state poll has seen it, so the notice says nothing of what the tidy-up left until a state poll after the end does
+// (review #191).
+test('a tidy-up that ends before the state poll sees it mended says nothing it left', async () => {
+  const p = await stalePage({ stale: 1, projects: ['Runner.Baseline'] })
+  try {
+    p.at.running = true
+    await p.click('convo-stale-ask')
+    p.at.running = false
+    await p.every('pollConversation')
+    assert.doesNotMatch(p.$('convo-stale-text').textContent, /didn't reach/, 'said before a state poll after the turn')
+    p.at.stale = 0
+    p.at.projects = []
+    await p.poll()
+    assert.equal(shown(p, 'convo-stale'), false)
+  } finally { p.close() }
+})
+
+// What the tidy-up didn't reach is said of those projects: others stale later are said as usual.
+test('what the tidy-up left is no longer said once the stale projects change', async () => {
+  const p = await stalePage({ stale: 1, projects: ['Runner.Baseline'] })
+  try {
+    p.at.running = true
+    await p.click('convo-stale-ask')
+    p.at.running = false
+    await p.every('pollConversation')
+    await p.poll()
+    assert.match(p.$('convo-stale-text').textContent, /didn't reach/)
+    p.at.projects = ['Other.Project']
+    await p.poll()
+    assert.doesNotMatch(p.$('convo-stale-text').textContent, /didn't reach/)
+  } finally { p.close() }
+})

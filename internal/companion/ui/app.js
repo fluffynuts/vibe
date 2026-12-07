@@ -1115,7 +1115,7 @@
       state.attention = res.body.attention || {}
       renderPackagesWaiting(res.body.packagesWaiting || 0)
       renderSyncWaiting(res.body.packagesToFetch || 0)
-      renderStaleWaiting(res.body.packagesStale || 0, res.body.packagesStaleProjects || [])
+      renderStaleWaiting(res.body.packagesStale || 0, res.body.packagesStaleProjects || [], true)
       state.blockedHosts = res.body.blockedHosts
       state.blockedAt = res.body.blockedAt
       noteBlocked(state.blockedHosts, state.blockedAt)
@@ -4916,13 +4916,19 @@
   // staleNames is the projects the notice is about, "(unknown)" for a vibe that doesn't say.
   const staleNames = (projects) => (projects.length ? projects : ['(unknown)'])
 
-  // staleTidy is the agent's tidy-up, once asked for: under way while its turn runs (tidying), then done (tidied), until nothing
-  // is stale. The notice says which, so that it doesn't read as if the ask went unheard.
-  const staleTidy = { tidying: false, tidied: false }
+  // staleTidy is the agent's tidy-up, once asked for: under way while its turn runs (tidying); its turn over but not yet seen by
+  // a state poll (ended: the turn's end comes from the conversation's poll, the stale projects from the state's, so what it left
+  // is only known at the next state poll); then what it left (tidied: the projects still stale), said until they change. The
+  // notice says which, so that it doesn't read as if the ask went unheard.
+  const staleTidy = { tidying: false, ended: false, tidied: false, left: '' }
 
-  function renderStaleWaiting(count, projects) {
+  // renderStaleWaiting draws the notice for count packages stale in projects; fromState says they are a state poll's, newer than
+  // a turn's end before it.
+  function renderStaleWaiting(count, projects, fromState) {
     Object.assign(staleNow, { count, projects })
-    if (count === 0) Object.assign(staleTidy, { tidying: false, tidied: false })
+    const which = JSON.stringify(projects)
+    if (fromState && staleTidy.ended) Object.assign(staleTidy, { tidying: false, ended: false, tidied: count > 0, left: which })
+    if (count === 0 || (staleTidy.tidied && which !== staleTidy.left)) Object.assign(staleTidy, { tidying: false, ended: false, tidied: false })
     const dismissed = dismissedStale()
     $('convo-stale').hidden = count === 0 || staleNames(projects).every((name) => dismissed.includes(name))
     $('convo-stale').title = projects.join('\n')
@@ -4936,11 +4942,9 @@
         : staleText(count, projects)
   }
 
-  // staleTurnEnded is the end of the agent's turn: a tidy-up asked for in it is done, and the notice says what it left.
+  // staleTurnEnded is the end of the agent's turn: a tidy-up asked for in it is over, and the next state poll says what it left.
   function staleTurnEnded() {
-    if (!staleTidy.tidying) return
-    Object.assign(staleTidy, { tidying: false, tidied: true })
-    renderStaleWaiting(staleNow.count, staleNow.projects)
+    if (staleTidy.tidying) staleTidy.ended = true
   }
 
   function dismissStale() {
