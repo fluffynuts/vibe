@@ -3,6 +3,7 @@ package sbxrun
 import (
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"sync/atomic"
 )
@@ -54,3 +55,13 @@ func (c failedCode) Error() string { return fmt.Sprintf("sbx ended with exit cod
 
 // watching is w, keeping the end of what passes through it in seen.
 func watching(w io.Writer, seen *tail) io.Writer { return io.MultiWriter(w, seen) }
+
+// terminalStderr is what sbx run on the terminal is given as its stderr: the terminal itself, unless a sign-in can be offered,
+// when what it says is also kept in seen, to tell a signed-out sbx by. A pipe can change what sbx (and the agent's terminal
+// program it attaches) make of the terminal, so it is only put there when it can be of use.
+func terminalStderr(seen *tail) io.Writer {
+	if SignIn == nil {
+		return os.Stderr
+	}
+	return watching(os.Stderr, seen)
+}

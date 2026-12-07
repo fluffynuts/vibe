@@ -128,3 +128,18 @@ func TestAProbeOffersNoSignIn(t *testing.T) {
 		t.Fatalf("said %q, err %v; offered %d, run %d times", said, err, *offered, calls())
 	}
 }
+
+// Where no sign-in can be offered (the page is up, -f, no terminal), sbx's stderr is the terminal itself, as it was: a pipe
+// can change what sbx, and the agent's terminal program it attaches, make of the terminal. Only where one can be offered is
+// it read as it passes.
+func TestSbxsStderrIsTheTerminalUnlessASignInCanBeOffered(t *testing.T) {
+	var seen tail
+	withSignInOffered(t, nil)
+	if w := terminalStderr(&seen); w != os.Stderr {
+		t.Errorf("with no sign-in to offer, sbx's stderr is %T, not the terminal", w)
+	}
+	withSignInOffered(t, func() bool { return true })
+	if w := terminalStderr(&seen); w == os.Stderr {
+		t.Error("with a sign-in to offer, sbx's stderr isn't read, so a signed-out sbx can't be seen")
+	}
+}

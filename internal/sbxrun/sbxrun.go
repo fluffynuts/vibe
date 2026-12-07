@@ -197,7 +197,7 @@ func runInheritOnce(stop <-chan struct{}, seen *tail, args ...string) (int, erro
 	cmd := command(args...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
-	cmd.Stderr = watching(os.Stderr, seen)
+	cmd.Stderr = terminalStderr(seen)
 	var tty *term.State
 	if stop != nil {
 		tty, _ = term.GetState(int(os.Stdin.Fd()))
@@ -456,7 +456,7 @@ func Create(ctx context.Context, opts CreateOpts) error {
 // which keeps stdout and stderr one stream, in the order sbx wrote them.
 func outputSeen(cmd *exec.Cmd, out io.Writer, seen *tail) {
 	if out == nil {
-		cmd.Stdout, cmd.Stderr = os.Stdout, watching(os.Stderr, seen)
+		cmd.Stdout, cmd.Stderr = os.Stdout, terminalStderr(seen)
 		return
 	}
 	both := watching(out, seen)
