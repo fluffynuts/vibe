@@ -371,3 +371,65 @@ test('a check after a restart that finds no sign-in says so, not that Anthropic 
     assert.match(said, /isn't signed in/)
   } finally { p.close() }
 })
+
+// A check under way (Check now's, or the start-up's) keeps Check now off: the card read the poll starts on seeing "checking"
+// no longer turns it back on, and isn't made at all for "checking", which says nothing new of sbx (review #187).
+test('while a check runs, Check now stays off, and the poll reads the card no more', async () => {
+  let release
+  const held = new Promise((resolve) => { release = resolve })
+  const host = { trial: null }
+  const p = await openPage({
+    routes: {
+      '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, conversation: true, admin: true, signin: true, signinStart: true,
+        signinTrial: true, agentTrial: host.trial, attention: {} }),
+      '/api/admin': { state: 'running', info: '' },
+      '/api/signin': () => ({ agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: SIGNED_IN }),
+      '/api/signin/job': { kind: '', lines: [] },
+      '/api/signin/trial': (call) => (call.method === 'POST' ? held.then(() => ({ state: 'works' })) : { atStart: true, last: host.trial }),
+      '/api/conversation': { events: [], last: 0, running: false },
+      '/api/log': { entries: [] },
+    },
+    storage: { 'vibe-companion-tab': 'admin' },
+  })
+  try {
+    await p.settle()
+    const reads = () => p.calls.filter((c) => c.path === '/api/signin').length
+    p.$('signin-check').click()
+    for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve))
+    const before = reads()
+    host.trial = { state: 'checking' }
+    await p.kick('tick')
+    for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(reads(), before, 'the card was read again for "checking"')
+    assert.equal(p.$('signin-check').disabled, true, 'Check now was turned back on while the check ran')
+    host.trial = { state: 'works' }
+    release()
+    await p.settle()
+    assert.equal(p.$('signin-check').disabled, false)
+  } finally { release(); p.close() }
+})
+
+// A check the host never answered (the network, a timeout) is said, and Check now is on again, rather than "Trying the agent…"
+// shown for good.
+test('a check the host never answers is said, and Check now comes back', async () => {
+  const p = await openPage({
+    routes: {
+      '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, conversation: true, admin: true, signin: true, signinStart: true,
+        signinTrial: true, agentTrial: null, attention: {} }),
+      '/api/admin': { state: 'running', info: '' },
+      '/api/signin': () => ({ agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: SIGNED_IN }),
+      '/api/signin/job': { kind: '', lines: [] },
+      '/api/signin/trial': (call) => (call.method === 'POST' ? Promise.reject(new Error('the network went away')) : { atStart: true, last: null }),
+      '/api/conversation': { events: [], last: 0, running: false },
+      '/api/log': { entries: [] },
+    },
+    storage: { 'vibe-companion-tab': 'admin' },
+  })
+  try {
+    await p.settle()
+    p.$('signin-check').click()
+    await p.settle()
+    assert.match(p.$('signin-status').textContent, /network went away/)
+    assert.equal(p.$('signin-check').disabled, false)
+  } finally { p.close() }
+})

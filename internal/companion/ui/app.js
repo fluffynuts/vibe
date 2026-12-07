@@ -1093,7 +1093,13 @@
       // A trial that answered since the card was read (the start's takes seconds, and the card is read as the page opens) has
       // it read again: only on a new answer, as each read asks sbx.
       const trialSays = JSON.stringify(state.agentTrial)
-      if (signInShown.trialSays !== undefined && trialSays !== signInShown.trialSays && state.signin && signInShown.asked) loadSignIn(true)
+      // "checking" says nothing new of sbx: the card says it is checking without asking sbx again.
+      const checking = (state.agentTrial || {}).state === 'checking'
+      if (signInShown.trialSays !== undefined && trialSays !== signInShown.trialSays && state.signin && signInShown.asked) {
+        if (!checking) loadSignIn(true)
+        else if (signInShown.parts) renderSignInPart('signin-agent', signInShown.agent, { state: 'checking', detail: 'trying the agent with a tiny prompt…', manual: [] }, 'agent')
+      }
+      if (checking) $('signin-check').disabled = true
       signInShown.trialSays = trialSays
       state.packages = res.body.packages
       state.packageSync = res.body.packageSync
@@ -4185,7 +4191,8 @@
       signInProblem("Couldn't check: " + (e && e.message ? e.message : 'the host did not answer'))
     } finally {
       signInShown.checking = false
-      $('signin-check').disabled = false
+      // A check under way (Check now's, or the start-up's) keeps it off: a second would run beside it.
+      $('signin-check').disabled = !!signInShown.trying || (state.agentTrial || {}).state === 'checking'
       cardLoaded('signin')
     }
     if (signInShown.again) { signInShown.again = false; return loadSignIn() }
@@ -4197,11 +4204,21 @@
   async function checkSignInNow() {
     if (state.signinTrial) {
       $('signin-check').disabled = true
+      signInShown.trying = true
       signInProblem('Trying the agent with a tiny prompt…')
       if (signInShown.parts) renderSignInPart('signin-agent', signInShown.agent, { state: 'checking', detail: 'trying the agent with a tiny prompt…', manual: [] }, 'agent')
-      const res = await api('/api/signin/trial', { method: 'POST', body: '{}', timeout: 120000 })
-      if (res.ok) state.agentTrial = res.body
-      signInProblem(res.ok ? '' : "Couldn't try the agent: " + (res.body.error || 'HTTP ' + res.status))
+      let problem = ''
+      try {
+        const res = await api('/api/signin/trial', { method: 'POST', body: '{}', timeout: 120000 })
+        if (res.ok) state.agentTrial = res.body
+        else problem = "Couldn't try the agent: " + (res.body.error || 'HTTP ' + res.status)
+      } catch (e) {
+        problem = "Couldn't try the agent: " + (e && e.message ? e.message : 'the host did not answer')
+      } finally {
+        signInShown.trying = false
+      }
+      signInProblem(problem)
+      if (problem) { $('signin-check').disabled = false; return }
     }
     await loadSignIn()
   }
@@ -4271,7 +4288,13 @@
   async function restartForSignIn(how) {
     const body = {}
     for (const k of ['signedIn', 'rebuild', 'anyway']) if (how[k]) body[k] = true
-    const res = await api('/api/signin/restart', { method: 'POST', body: JSON.stringify(body) })
+    let res
+    try {
+      res = await api('/api/signin/restart', { method: 'POST', body: JSON.stringify(body) })
+    } catch (e) {
+      signInProblem("Couldn't restart the sandbox: " + (e && e.message ? e.message : 'the host did not answer'))
+      return
+    }
     if (res.status === 409 && Array.isArray(res.body.busy)) {
       const rebuild = !!res.body.rebuild
       const why = rebuild
