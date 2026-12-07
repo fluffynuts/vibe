@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"vibe/internal/companion"
@@ -160,6 +161,9 @@ func (p profileChoice) setCheckSignInAtStart(on bool) error {
 // not tried by this vibe yet, is (a refusal costs none, and trying again is how a mended key is found). A credential that
 // fails later is caught by the turn it fails (see the conversation's refused), and Check now tries it whenever asked.
 func trySignInAtStart(name string, kept profileChoice, try func(context.Context) signin.Trial) {
+	if pageChecksAfterRestart.Swap(false) {
+		return
+	}
 	if on, err := kept.checkSignInAtStart(); err != nil || !on {
 		return
 	}
@@ -174,6 +178,10 @@ func trySignInAtStart(name string, kept profileChoice, try func(context.Context)
 		noteWarning("WARNING: sandbox '%s''s agent isn't signed in, so prompts from the page will fail: sign in from the page's Admin tab", name)
 	}
 }
+
+// pageChecksAfterRestart is set by a restart or rebuild for a sign-in (companion.AdminAction.ForSignIn): the page checks the
+// agent once it is done, so the start-up it leads to doesn't check it as well. That start-up clears it, as does a job that fails.
+var pageChecksAfterRestart atomic.Bool
 
 // openShells names the shells open into the sandbox (vibe -c, by PID), which a restart would cut off.
 func openShells(pids []int) []string {

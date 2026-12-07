@@ -215,3 +215,16 @@ func TestARebuildCanBeAskedForAndWaitsForWhatIsRunning(t *testing.T) {
 		t.Fatalf("done %v, want one rebuild", kinds)
 	}
 }
+
+// The page checks the agent itself once a restart or rebuild for a sign-in is done: the job says it is for one, so the host's
+// start-up doesn't check it as well (review #185: two checks at once, each costing tokens).
+func TestARestartForASignInSaysItIsOne(t *testing.T) {
+	s, f := restartServer()
+	send(t, s, "/api/signin/restart", `{"signedIn":true}`)
+	restartsDone(t, f)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.done) != 1 || !f.done[0].ForSignIn {
+		t.Errorf("done %+v: want one action said to be for a sign-in", f.done)
+	}
+}

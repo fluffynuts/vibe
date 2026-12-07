@@ -192,7 +192,16 @@ func (a *companionAdmin) sandboxState() string {
 	return fmt.Sprintf("sandbox '%s' is gone: Rebuild makes it again from its profile", a.name)
 }
 
-func (a *companionAdmin) do(ctx context.Context, action companion.AdminAction) error {
+func (a *companionAdmin) do(ctx context.Context, action companion.AdminAction) (err error) {
+	defer func() {
+		// A job that failed has no start-up to leave the page's check to.
+		if err != nil && action.ForSignIn {
+			pageChecksAfterRestart.Store(false)
+		}
+	}()
+	if action.ForSignIn {
+		pageChecksAfterRestart.Store(true)
+	}
 	if companion.TakesTheSandboxAway(action.Kind) {
 		sandboxBeingChanged.Store(true)
 		defer sandboxBeingChanged.Store(false)

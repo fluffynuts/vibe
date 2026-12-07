@@ -86,6 +86,8 @@ type AdminAction struct {
 	// Backup is which backup to put back, for AdminRestore: an ID from
 	// AdminStatus.Backups.
 	Backup string `json:"backup,omitempty"`
+	// ForSignIn says it is a restart or rebuild for a sign-in, after which the page checks the agent itself (see signInRestart).
+	ForSignIn bool `json:"forSignIn,omitempty"`
 }
 
 // AdminStatus is the sandbox as the Admin tab shows it.

@@ -98,7 +98,7 @@ func (s *Server) signInRestart(w http.ResponseWriter, r *http.Request) {
 	if rebuild {
 		kind = AdminReInit
 	}
-	if err := s.beginAdmin(AdminAction{Kind: kind}, true); err != nil {
+	if err := s.beginAdmin(AdminAction{Kind: kind, ForSignIn: true}, true); err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}

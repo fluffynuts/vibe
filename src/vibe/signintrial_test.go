@@ -231,3 +231,36 @@ func TestARefusalMidTurnIsKeptAsTheLastCheck(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 }
+
+// After a restart or rebuild for a sign-in, the page checks the agent: the start-up that follows doesn't check it too, once
+// (review #185); the start after that does as usual.
+func TestTheStartUpAfterARestartForASignInLeavesTheCheckToThePage(t *testing.T) {
+	lay := layout.New(t.TempDir(), t.TempDir())
+	writeFile(t, lay.HomePath("profiles", "p", "config.yaml"), "name: p\n")
+	kept := profileChoice{lay: lay, profile: "p"}
+	t.Cleanup(func() { trials.forget("box"); pageChecksAfterRestart.Store(false) })
+	tried := 0
+	try := func(context.Context) signin.Trial { tried++; return signin.Trial{State: signin.TrialRefused} }
+	pageChecksAfterRestart.Store(true)
+	trySignInAtStart("box", kept, try)
+	if tried != 0 {
+		t.Errorf("checked %d times right after a restart for a sign-in", tried)
+	}
+	trySignInAtStart("box", kept, try)
+	if tried != 1 {
+		t.Errorf("checked %d times at the start after: want once", tried)
+	}
+}
+
+// A restart for a sign-in that fails leaves no start-up to skip: the next start checks as usual.
+func TestARestartForASignInThatFailsLeavesTheNextStartToCheck(t *testing.T) {
+	sbxtest.OnPath(t, "echo 'sbx said no' >&2\nexit 1\n")
+	t.Cleanup(func() { pageChecksAfterRestart.Store(false) })
+	a := &companionAdmin{lay: layout.New(t.TempDir(), t.TempDir()), name: "box", target: t.TempDir()}
+	if a.do(context.Background(), companion.AdminAction{Kind: companion.AdminRestart, ForSignIn: true}) == nil {
+		t.Fatal("the restart worked with sbx saying no")
+	}
+	if pageChecksAfterRestart.Load() {
+		t.Error("a failed restart left the next start-up's check skipped")
+	}
+}
