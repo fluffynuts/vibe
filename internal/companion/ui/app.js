@@ -4876,12 +4876,31 @@
   // staleNames is the projects the notice is about, "(unknown)" for a vibe that doesn't say.
   const staleNames = (projects) => (projects.length ? projects : ['(unknown)'])
 
+  // staleTidy is the agent's tidy-up, once asked for: under way while its turn runs (tidying), then done (tidied), until nothing
+  // is stale. The notice says which, so that it doesn't read as if the ask went unheard.
+  const staleTidy = { tidying: false, tidied: false }
+
   function renderStaleWaiting(count, projects) {
     Object.assign(staleNow, { count, projects })
+    if (count === 0) Object.assign(staleTidy, { tidying: false, tidied: false })
     const dismissed = dismissedStale()
     $('convo-stale').hidden = count === 0 || staleNames(projects).every((name) => dismissed.includes(name))
     $('convo-stale').title = projects.join('\n')
-    if (count) $('convo-stale-text').textContent = staleText(count, projects)
+    $('convo-stale-ask').hidden = staleTidy.tidying
+    $('convo-stale-dismiss').hidden = staleTidy.tidying
+    if (!count) return
+    $('convo-stale-text').textContent = staleTidy.tidying
+      ? 'The agent is tidying up the restored packages, so the generated files name your package cache…'
+      : staleTidy.tidied
+        ? "The agent's tidy-up didn't reach every project (one outside the solution it restored, perhaps). " + staleText(count, projects)
+        : staleText(count, projects)
+  }
+
+  // staleTurnEnded is the end of the agent's turn: a tidy-up asked for in it is done, and the notice says what it left.
+  function staleTurnEnded() {
+    if (!staleTidy.tidying) return
+    Object.assign(staleTidy, { tidying: false, tidied: true })
+    renderStaleWaiting(staleNow.count, staleNow.projects)
   }
 
   function dismissStale() {
@@ -4902,6 +4921,10 @@
     const draft = input.value
     await deliverPrompt(TIDY_PROMPT)
     if (draft) { input.value = draft; promptChanged() }
+    if (convo.running) {
+      Object.assign(staleTidy, { tidying: true, tidied: false })
+      renderStaleWaiting(staleNow.count, staleNow.projects)
+    }
   }
 
   function describeRequest(r) {
@@ -8077,6 +8100,7 @@
     // What the agent ran is known now, and what was chosen has been used.
     if (ended && state.choice) choiceTurnEnded()
     if (ended) reviewTurnEnded()
+    if (ended) staleTurnEnded()
     // A prompt sent while the agent answers is taken into its turn, as the console does.
     $('convo-send').disabled = false
     // Only while it answers: what it has left running in the background is offered once the stop has taken effect (offerToStopTasks).

@@ -186,3 +186,51 @@ test('dismissing the notice leaves the Admin tab saying so, for whoever goes to 
     assert.equal(shown(p, 'admin-sync-stale'), true)
   } finally { p.close() }
 })
+
+// Asked, the notice stays until the files are generated again: with its buttons still there it read as if the ask hadn't been
+// heard (the user, having pressed it on the Admin tab). While the agent works on it, it says so, without the buttons.
+test('once the agent is asked, the notice says it is tidying up, without the buttons', async () => {
+  const p = await stalePage({ stale: 1, projects: ['Runner.Baseline'] })
+  try {
+    p.at.running = true
+    await p.click('convo-stale-ask')
+    assert.equal(shown(p, 'convo-stale'), true)
+    assert.match(p.$('convo-stale-text').textContent, /tidying up/)
+    assert.equal(shown(p, 'convo-stale-ask'), false)
+    assert.equal(shown(p, 'convo-stale-dismiss'), false)
+    await p.poll()
+    assert.match(p.$('convo-stale-text').textContent, /tidying up/, 'a poll during the turn put the old words back')
+  } finally { p.close() }
+})
+
+// The turn ends with some projects still naming the sandbox's copies (one outside the solution the agent restored, say): the
+// notice comes back with its buttons, saying the tidy-up didn't reach them, by name.
+test('a tidy-up that leaves projects stale says which, and offers the buttons again', async () => {
+  const p = await stalePage({ stale: 1, projects: ['Runner.Baseline', 'Runner.Current'] })
+  try {
+    p.at.running = true
+    await p.click('convo-stale-ask')
+    p.at.running = false
+    await p.every('pollConversation')
+    await p.poll()
+    const said = p.$('convo-stale-text').textContent
+    assert.doesNotMatch(said, /tidying up/)
+    assert.match(said, /didn't reach/)
+    assert.match(said, /Runner\.Baseline/)
+    assert.equal(shown(p, 'convo-stale-ask'), true)
+  } finally { p.close() }
+})
+
+test('a tidy-up that mends them all leaves no notice', async () => {
+  const p = await stalePage({ stale: 1, projects: ['Runner.Baseline'] })
+  try {
+    p.at.running = true
+    await p.click('convo-stale-ask')
+    p.at.stale = 0
+    p.at.projects = []
+    p.at.running = false
+    await p.every('pollConversation')
+    await p.poll()
+    assert.equal(shown(p, 'convo-stale'), false)
+  } finally { p.close() }
+})
