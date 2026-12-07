@@ -42,9 +42,11 @@ project's CLAUDE.md files: their rules are part of what you review against.
 
 Look for, most serious first: what will break or give wrong results;
 security and data loss; reliability (races, swallowed errors, hidden
-dependence on time or environment); missing or weak tests for new
-behaviour; then design and naming, and names or comments that no longer
-match what the code does. Check a finding against the surrounding code
+dependence on time or environment); performance the change makes worse
+(work repeated in a loop, a query or call per item, a whole read where a
+part would do), and easy performance wins in the code it touches; missing
+or weak tests for new behaviour; then design and naming, and names or
+comments that no longer match what the code does. Check a finding against the surrounding code
 before you write it: many apparent bugs vanish in context. Leave out
 style a linter would catch, and problems in code the change didn't touch.
 
