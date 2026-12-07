@@ -4289,11 +4289,21 @@
     signInProblem(what === 'rebuild'
       ? 'Rebuilding the sandbox, so that it uses the new sign-in: ' + REBUILD_WHY
       : 'Restarting the sandbox, so that it uses the new sign-in…')
-    await adminJobDone()
+    const job = await adminJobDone()
+    if (job && (job.error || job.cancelled)) {
+      signInProblem('The ' + what + (job.cancelled ? ' was cancelled' : ' failed: ' + job.error) + '. The Admin tab says what state the sandbox is in.')
+      return
+    }
     await checkSignInNow()
-    if ((state.agentTrial || {}).state === 'works') {
+    const trial = state.agentTrial || {}
+    if (trial.state === 'works') {
       toast(what === 'rebuild' ? 'The sandbox was rebuilt, and the agent answers.' : 'The sandbox restarted, and the agent answers.')
       if (how.signedIn) signedInGoOn()
+    } else if (trial.state !== 'refused') {
+      // Only a refusal is Anthropic's: no sign-in, or a check that couldn't tell, is said as what it is.
+      signInProblem('After the ' + what + ', ' + (trial.state === 'signed-out'
+        ? "the agent isn't signed in: sign in again."
+        : "the check of the agent couldn't tell" + (trial.detail ? ' (' + trial.detail + ')' : '') + ': Check now tries again.'))
     } else if (what === 'restart') {
       const status = $('signin-status')
       status.replaceChildren(
@@ -4305,11 +4315,17 @@
     }
   }
 
-  // adminJobDone waits for the Admin tab's job (a restart) to end: up to its slowest, 7 minutes, looking every 1.5 s.
+  // adminJobDone waits for the Admin tab's job (a restart, a rebuild) to end, looking every 1.5 s, and gives it as it ended
+  // (its error, or that it was cancelled), or null when it couldn't be read. It waits as long as the job runs: the host only
+  // warns of one running long (a big rebuild), and that warning is said here meanwhile.
   async function adminJobDone() {
-    for (let waited = 0; waited < 7 * 60 * 1000; waited += 1500) {
-      const res = await api('/api/admin')
-      if (res.ok && !(res.body.job && res.body.job.running)) return
+    for (;;) {
+      try {
+        const res = await api('/api/admin')
+        const job = res.ok ? res.body.job : null
+        if (res.ok && !(job && job.running)) return job || null
+        if (job && job.warning) signInProblem(job.warning)
+      } catch (e) { /* the host didn't answer this time: ask again */ }
       await new Promise((resolve) => setTimeout(resolve, 1500))
     }
   }

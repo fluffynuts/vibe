@@ -96,7 +96,7 @@ test('a trial that worked says nothing on the Conversation tab', async () => {
 })
 
 // signingInThen is signingIn with a host that answers a restart as restart says, and tries as found (in turn, per try).
-async function signingInThen({ restart, found }) {
+async function signingInThen({ restart, found, job = { kind: 'restart', running: false } }) {
   const host = { job: { kind: '', running: false, done: false, ok: false, lines: [] }, tries: 0, restarts: [] }
   const p = await openPage({
     routes: {
@@ -105,7 +105,7 @@ async function signingInThen({ restart, found }) {
       // What the card says while the restart (or rebuild) is waited for is kept, as the user would see it then.
       '/api/admin': () => {
         if (host.restarts.length && host.page) host.duringJob = host.page.$('signin-status').textContent
-        return { state: 'running', info: '', job: { kind: 'restart', running: false } }
+        return { state: 'running', info: '', job }
       },
       '/api/signin': () => ({ agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: REFUSED }),
       '/api/signin/start': (call) => { host.job = { kind: call.body.kind, running: true, done: false, ok: false, lines: [] }; return host.job },
@@ -345,5 +345,29 @@ test('a trial answer that comes while the card is being read is read again after
     release()
     await p.settle()
     assert.match(agentRow(p).querySelector('.pill').textContent, /refused/i)
+  } finally { p.close() }
+})
+
+// A restart that failed is said as such, not as Anthropic refusing the agent: the check after it would be of a sandbox that
+// isn't running (review #184).
+test('a restart for a sign-in that fails says so, not that Anthropic still refuses', async () => {
+  const p = await signingInThen({ restart: () => ({ restarting: true }), found: [REFUSED_TRY, REFUSED_TRY],
+    job: { kind: 'restart', running: false, error: "sandbox 'box' didn't start" } })
+  try {
+    const said = p.$('signin-status').textContent
+    assert.match(said, /restart failed/i)
+    assert.match(said, /didn't start/)
+    assert.doesNotMatch(said, /still refuses/)
+  } finally { p.close() }
+})
+
+// After a restart, "still refuses" is said only of a refusal: a check that found no sign-in, or couldn't tell, says that.
+test('a check after a restart that finds no sign-in says so, not that Anthropic refuses', async () => {
+  const p = await signingInThen({ restart: () => ({ restarting: true }),
+    found: [REFUSED_TRY, { state: 'signed-out', detail: "the agent isn't signed in" }] })
+  try {
+    const said = p.$('signin-status').textContent
+    assert.doesNotMatch(said, /still refuses/)
+    assert.match(said, /isn't signed in/)
   } finally { p.close() }
 })
