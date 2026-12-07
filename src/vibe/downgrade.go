@@ -145,12 +145,19 @@ var backupLeavesOut = []string{"running", "logs", "nuget-fetch"}
 // running (one left running, or started meanwhile); and so does a backup
 // that can't be made.
 func applyDowngrades(vibeHome string, chosen []pendingUpgrade, now time.Time, w runningWork) error {
-	// Asked before anything is downloaded: going back on sbx the user won't stop what runs for isn't downloaded at all.
-	agreed, ok, err := agreeToChange(w, productsIn(chosen), false, true)
-	if err != nil {
-		return fmt.Errorf("%w — nothing changed", err)
+	// Asked before anything is downloaded, and only of Docker SBX, as the upgrade asks: going back on sbx the user won't stop
+	// what runs for isn't downloaded at all, while going back on vibe needs nothing stopped (a vibe still running is refused
+	// below, by name).
+	changesSbx := slices.ContainsFunc(chosen, func(d pendingUpgrade) bool { return d.changesSbx })
+	var agreed map[string]bool
+	ok := false
+	if changesSbx {
+		var err error
+		if agreed, ok, err = agreeToChange(w, "Docker SBX", false, true); err != nil {
+			return fmt.Errorf("%w — nothing changed", err)
+		}
 	}
-	if !ok {
+	if changesSbx && !ok {
 		if chosen = slices.DeleteFunc(slices.Clone(chosen), func(d pendingUpgrade) bool { return d.changesSbx }); len(chosen) == 0 {
 			return nil
 		}
@@ -174,10 +181,10 @@ func applyDowngrades(vibeHome string, chosen []pendingUpgrade, now time.Time, w 
 	clear := true
 	if ok {
 		// Looked at again: something may have started during the downloads.
-		clear, err = clearToChange(w, productsIn(chosen), agreed, false, true)
-	}
-	if err != nil {
-		return fmt.Errorf("%w — nothing changed", err)
+		var err error
+		if clear, err = clearToChange(w, "Docker SBX", agreed, false, true); err != nil {
+			return fmt.Errorf("%w — nothing changed", err)
+		}
 	}
 	if !clear {
 		var kept []pendingUpgrade
@@ -212,18 +219,6 @@ func applyDowngrades(vibeHome string, chosen []pendingUpgrade, now time.Time, w 
 	}
 	note("'vibe --upgrade' offers the newest releases again, whenever you want them")
 	return nil
-}
-
-// productsIn names what chosen changes: "vibe", "Docker SBX", or both.
-func productsIn(chosen []pendingUpgrade) string {
-	var names []string
-	if slices.ContainsFunc(chosen, func(d pendingUpgrade) bool { return !d.changesSbx }) {
-		names = append(names, "vibe")
-	}
-	if slices.ContainsFunc(chosen, func(d pendingUpgrade) bool { return d.changesSbx }) {
-		names = append(names, "Docker SBX")
-	}
-	return strings.Join(names, " and ")
 }
 
 // backUpVibeHome zips ~/.vibe beside itself, saying where, while a spinner
