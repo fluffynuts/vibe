@@ -135,9 +135,10 @@ func signInTrialFor(name, agent, target string, kept profileChoice) *companion.S
 		Refused: func() {
 			trials.record(name, signin.Trial{State: signin.TrialRefused, Detail: "Anthropic refused the agent's credentials (401) during a turn"})
 		},
-		Mode: func(ctx context.Context) string {
-			mode, _ := sbxrun.ExecStdout(ctx, name, "printenv", "SBX_CRED_ANTHROPIC_MODE")
-			return strings.TrimSpace(mode)
+		Mode: func(ctx context.Context) (string, error) {
+			// printenv fails for a variable that isn't set: that is a mode of none, not a failure to read it.
+			mode, err := sbxrun.ExecStdout(ctx, name, "sh", "-c", "printenv SBX_CRED_ANTHROPIC_MODE || true")
+			return strings.TrimSpace(mode), err
 		},
 	}
 }

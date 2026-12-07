@@ -3,7 +3,10 @@ package companion
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"vibe/internal/signin"
@@ -174,7 +177,7 @@ func TestARestartForANewSignInWaitsForWorkTheAgentLeftRunning(t *testing.T) {
 // start; none, and working, after a re-compose). A sign-in there rebuilds the sandbox instead.
 func TestASignInOnASandboxMadeForAnAPIKeyRebuildsIt(t *testing.T) {
 	s, f := restartServer()
-	s.cfg.SignInTrial.Mode = func(context.Context) string { return "apikey" }
+	s.cfg.SignInTrial.Mode = func(context.Context) (string, error) { return "apikey", nil }
 	code, body := send(t, s, "/api/signin/restart", `{"signedIn":true}`)
 	if code != http.StatusAccepted || body["rebuild"] != true {
 		t.Fatalf("code %d, body %v", code, body)
@@ -189,7 +192,7 @@ func TestOnlyASignInOnAnAPIKeySandboxRebuildsIt(t *testing.T) {
 	for _, c := range []struct{ mode, body string }{{"apikey", `{}`}, {"none", `{"signedIn":true}`}, {"", `{"signedIn":true}`}} {
 		s, f := restartServer()
 		mode := c.mode
-		s.cfg.SignInTrial.Mode = func(context.Context) string { return mode }
+		s.cfg.SignInTrial.Mode = func(context.Context) (string, error) { return mode, nil }
 		code, body := send(t, s, "/api/signin/restart", c.body)
 		if code != http.StatusAccepted || body["rebuild"] == true {
 			t.Fatalf("mode %q, %s: code %d, body %v", c.mode, c.body, code, body)
@@ -226,5 +229,21 @@ func TestARestartForASignInSaysItIsOne(t *testing.T) {
 	defer f.mu.Unlock()
 	if len(f.done) != 1 || !f.done[0].ForSignIn {
 		t.Errorf("done %+v: want one action said to be for a sign-in", f.done)
+	}
+}
+
+// A sandbox whose credential mode couldn't be read (sbx slow, the page gone) isn't taken for one that needs only a restart:
+// nothing is begun, and why is said, so the page can ask again (review #188).
+func TestASignInWhoseSandboxModeCannotBeReadBeginsNothing(t *testing.T) {
+	s, f := restartServer()
+	s.cfg.SignInTrial.Mode = func(context.Context) (string, error) { return "", errors.New("sbx didn't answer") }
+	code, body := send(t, s, "/api/signin/restart", `{"signedIn":true}`)
+	if code == http.StatusAccepted || !strings.Contains(fmt.Sprint(body["error"]), "sbx didn't answer") {
+		t.Fatalf("code %d, body %v", code, body)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.done) != 0 {
+		t.Errorf("began %+v", f.done)
 	}
 }

@@ -4290,7 +4290,8 @@
     for (const k of ['signedIn', 'rebuild', 'anyway']) if (how[k]) body[k] = true
     let res
     try {
-      res = await api('/api/signin/restart', { method: 'POST', body: JSON.stringify(body) })
+      // The host reads the sandbox's credential mode first, which is an sbx call: given time, as sbx can be slow.
+      res = await api('/api/signin/restart', { method: 'POST', body: JSON.stringify(body), timeout: 60000 })
     } catch (e) {
       signInProblem("Couldn't restart the sandbox: " + (e && e.message ? e.message : 'the host did not answer'))
       return
