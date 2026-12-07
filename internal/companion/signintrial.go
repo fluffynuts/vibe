@@ -24,6 +24,8 @@ type SignInTrial struct {
 	// Mode is the sandbox's SBX_CRED_ANTHROPIC_MODE ("" when it can't be read). It is fixed when sbx makes the sandbox: one made
 	// while sbx held an API key ("apikey") is handed that key whatever the agent signs in with, until it is rebuilt.
 	Mode func(ctx context.Context) string
+	// Refused keeps a refusal met mid-turn as the sandbox's last check: the newest word on its sign-in. Nil means it isn't kept.
+	Refused func()
 }
 
 var signInTrialFeature = feature{func(s *Server) bool { return s.cfg.SignInTrial != nil },

@@ -125,6 +125,8 @@ type conversation struct {
 	// modeInForce is the permission mode the agent last said it is in (as --permission-mode names it), and modeRefused Claude
 	// Code's words when it refused vibe's last change of it ("" when it took it). See permissionmode.go.
 	modeInForce, modeRefused string
+	// onRefused is told when a turn's credentials are refused (see SignInTrial.Refused); nil for none.
+	onRefused func()
 	// modeAsked is the mode that agent had been asked for when it said it was in modeInForce.
 	modeAsked   string
 	cancelStart context.CancelFunc
@@ -756,6 +758,9 @@ func (c *conversation) line(raw []byte) string {
 		if c.answering && !c.refused {
 			c.refused, c.stopping = true, true
 			c.add("refused", "", nil)
+			if told := c.onRefused; told != nil {
+				go told()
+			}
 			c.heard = c.clock()
 			if agent := c.agent; agent != nil {
 				go func() {

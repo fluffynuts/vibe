@@ -1568,3 +1568,20 @@ func TestABackgroundTaskLabelledAfterItWasListedIsKeptWithItsLabel(t *testing.T)
 		t.Errorf("kept %+v, want the task with its label", kept.Tasks)
 	}
 }
+
+// A refusal met mid-turn is the sandbox's latest word on its sign-in: it is handed on as a check that was refused, so the card,
+// the Conversation tab's notice and the next wake don't go on by a check that worked before the key went bad.
+func TestATurnWhoseCredentialsAreRefusedSaysSoOfTheSignIn(t *testing.T) {
+	f := &fakeAgent{release: make(chan struct{}), refuse: true}
+	defer close(f.release)
+	told := make(chan struct{}, 1)
+	s := New(Config{Sandbox: "box", Token: token, Port: testPort, StartAgent: f.start,
+		SignInTrial: &SignInTrial{Refused: func() { told <- struct{}{} }}})
+	send(t, s, "/api/conversation/send", `{"prompt":"please say hi"}`)
+	idle(t, s)
+	select {
+	case <-told:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the refusal wasn't handed on as the sign-in's")
+	}
+}

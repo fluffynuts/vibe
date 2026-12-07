@@ -221,3 +221,13 @@ func TestChangingTheSandboxFromThePageForgetsItsLastCheck(t *testing.T) {
 		t.Errorf("still remembers %+v", t2)
 	}
 }
+
+// The host keeps a refusal met mid-turn as the sandbox's last check: refused, whatever the check before it found.
+func TestARefusalMidTurnIsKeptAsTheLastCheck(t *testing.T) {
+	t.Cleanup(func() { trials.forget("box") })
+	trials.record("box", signin.Trial{State: signin.TrialWorks})
+	signInTrialFor("box", "claude", t.TempDir(), profileChoice{}).Refused()
+	if got, _ := trials.of("box"); got.State != signin.TrialRefused {
+		t.Errorf("got %+v", got)
+	}
+}

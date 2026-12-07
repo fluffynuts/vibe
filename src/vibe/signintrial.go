@@ -113,6 +113,9 @@ func signInTrialFor(name, agent, target string, kept profileChoice) *companion.S
 		Busy: func() []string {
 			return append(terminalSessions(running.Claims(kept.lay.Home, target), os.Getpid()), openShells(running.Shells(kept.lay.Home, target))...)
 		},
+		Refused: func() {
+			trials.record(name, signin.Trial{State: signin.TrialRefused, Detail: "Anthropic refused the agent's credentials (401) during a turn"})
+		},
 		Mode: func(ctx context.Context) string {
 			mode, _ := sbxrun.ExecStdout(ctx, name, "printenv", "SBX_CRED_ANTHROPIC_MODE")
 			return strings.TrimSpace(mode)

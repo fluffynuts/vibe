@@ -287,6 +287,9 @@ func New(cfg Config) *Server {
 	ui, _ := fs.Sub(uiFiles, "ui")
 	life, cancel := context.WithCancel(context.Background())
 	s := &Server{cfg: cfg, ui: ui, clock: time.Now, clipboardUpEvery: time.Second, branchLookup: review.CurrentBranch, lifeCtx: life, lifeCancel: cancel, cache: newCache(time.Second), pageVersion: versionOf(ui), colours: newColourer(colourAtOnce), boot: newBoot()}
+	if cfg.SignInTrial != nil {
+		s.convo.onRefused = cfg.SignInTrial.Refused
+	}
 	return s
 }
 
