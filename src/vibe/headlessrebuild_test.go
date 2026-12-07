@@ -184,11 +184,10 @@ func TestAStartGoesOnAfterSbxIsGotReady(t *testing.T) {
 // terminal; a sign-in offered then would land over either.
 func TestStartingThePageStopsSignInsBeingOffered(t *testing.T) {
 	lay := updateLayout(t)
-	was := sbxrun.SignIn
-	t.Cleanup(func() { sbxrun.SignIn = was })
-	sbxrun.SignIn = func() bool { t.Error("offered"); return false }
+	t.Cleanup(func() { sbxrun.SetSignIn(nil) })
+	sbxrun.SetSignIn(func() bool { t.Error("offered"); return false })
 	startCompanion(lay, cliargs.Args{}, "no-such-sandbox")
-	if sbxrun.SignIn != nil {
+	if sbxrun.CanOfferSignIn() {
 		t.Error("the sign-in is still offered once the page has started")
 	}
 }

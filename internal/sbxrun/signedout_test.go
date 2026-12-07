@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"vibe/internal/sbxtest"
 )
@@ -36,12 +37,15 @@ exit 0
 	return signIn, offered, calls
 }
 
-func withSignInOffered(t *testing.T, signIn func() bool) {
+func withSignInOffered(t *testing.T, offer func() bool) {
 	t.Helper()
-	was := SignIn
-	SignIn = signIn
-	signInOffered.Store(false)
-	t.Cleanup(func() { SignIn = was; signInOffered.Store(false) })
+	var was func() bool
+	if p := signIn.Load(); p != nil {
+		was = *p
+	}
+	SetSignIn(offer)
+	resetSignInOffer()
+	t.Cleanup(func() { SetSignIn(was); resetSignInOffer() })
 }
 
 // Try, fail, fix, retry once: an sbx command that finds sbx signed out of Docker offers the sign-in, and is run again once it
@@ -73,7 +77,7 @@ func TestASignInThatDoesNotMendItEndsWithWhatSbxSaidAndThatItWasTried(t *testing
 	}
 }
 
-// Where nobody can be asked (the page, a headless vibe, -f), SignIn isn't set: the command fails as sbx said, once.
+// Where nobody can be asked (the page, a headless vibe, -f), no sign-in is set: the command fails as sbx said, once.
 func TestWithNobodyToAskASignedOutCommandFailsAsSbxSaid(t *testing.T) {
 	_, _, calls := signedOutSbx(t, true)
 	withSignInOffered(t, nil)
@@ -142,4 +146,31 @@ func TestSbxsStderrIsTheTerminalUnlessASignInCanBeOffered(t *testing.T) {
 	if w := terminalStderr(&seen); w == os.Stderr {
 		t.Error("with a sign-in to offer, sbx's stderr isn't read, so a signed-out sbx can't be seen")
 	}
+}
+
+// Commands run side by side (--stop-all's stops) that find sbx signed out at once share one offer: the first asks, the others
+// wait for its answer and then run again too, rather than failing at once with sbx's words (review #189). Run with -race, it
+// also shows the offer is read and set without a race.
+func TestCommandsThatFindSbxSignedOutAtOnceShareOneSignIn(t *testing.T) {
+	signIn, offered, calls := signedOutSbx(t, true)
+	slow := func() bool { time.Sleep(200 * time.Millisecond); return signIn() }
+	withSignInOffered(t, slow)
+	errs := make(chan error, 3)
+	for i := 0; i < 3; i++ {
+		go func() { _, err := captureOutContext(t.Context(), "ls"); errs <- err }()
+	}
+	for i := 0; i < 3; i++ {
+		if err := <-errs; err != nil {
+			t.Errorf("a command failed: %v", err)
+		}
+	}
+	if *offered != 1 || calls() != 6 {
+		t.Errorf("offered %d times, sbx run %d times: want one offer, and each command run again once", *offered, calls())
+	}
+}
+
+func resetSignInOffer() {
+	signInOffer.mu.Lock()
+	defer signInOffer.mu.Unlock()
+	signInOffer.asking, signInOffer.answered, signInOffer.ok = nil, false, false
 }

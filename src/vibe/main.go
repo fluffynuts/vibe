@@ -262,8 +262,8 @@ func run(argv []string) error {
 		return fmt.Errorf("--update-strategy only applies to --install, --upgrade and --downgrade")
 	}
 	if !args.Force && interactive() {
-		// Any sbx command that finds sbx signed out of Docker offers the sign-in, then runs again, once (see sbxrun.SignIn).
-		sbxrun.SignIn = signInOnTheTerminal
+		// Any sbx command that finds sbx signed out of Docker offers the sign-in, then runs again, once (see sbxrun.SetSignIn).
+		sbxrun.SetSignIn(signInOnTheTerminal)
 	}
 	if args.ExclusiveActions() > 1 {
 		return fmt.Errorf("--migrate, --stop, --stop-all, --ssh, --re-init, --re-create, --re-compose, --restore, --list, --install, --upgrade, --downgrade, --install-sbx, --cleanup, --delete, --info, --setup, --git-token, --batch-git-token, --update-sandboxes, --manage and --headless are mutually exclusive (--headless goes with --re-init, --re-create and --re-compose alone: the rebuild, then headless)")

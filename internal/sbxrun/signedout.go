@@ -5,24 +5,66 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 )
 
-// SignIn, when set, has the user sign sbx in to Docker, on the terminal, and says whether it was done. vibe sets it for a
-// command run on a terminal (and not with -f), and clears it before the page or a terminal session share the process: nobody
-// is to be asked over either.
-var SignIn func() bool
+// signIn, when set (SetSignIn), has the user sign sbx in to Docker, on the terminal, and says whether it was done. vibe sets it
+// for a command run on a terminal (and not with -f), and clears it before the page or a terminal session share the process:
+// nobody is to be asked over either. Set from one goroutine and read from others, so it is held atomically.
+var signIn atomic.Pointer[func() bool]
 
-// signInOffered is whether this process has offered the sign-in: it is offered once, so nobody is asked round and round.
-var signInOffered atomic.Bool
+// SetSignIn sets (nil: clears) how a sign-in is offered.
+func SetSignIn(offer func() bool) {
+	if offer == nil {
+		signIn.Store(nil)
+		return
+	}
+	signIn.Store(&offer)
+}
 
-// OfferSignIn offers SignIn, the first time it is asked for in this process, and says whether sbx was signed in.
+// CanOfferSignIn says whether a sign-in can be offered now.
+func CanOfferSignIn() bool { return signIn.Load() != nil }
+
+// signInOffer is this process's one offer of the sign-in: the first command to need it asks, and others needing it meanwhile
+// (run side by side) wait for its answer and share it. Once it has been answered it isn't offered again: a command that finds sbx
+// signed out after that is told as sbx said, so nobody is asked round and round.
+var signInOffer struct {
+	mu       sync.Mutex
+	asking   chan struct{} // closed once answered; nil until asked
+	answered bool
+	ok       bool
+}
+
+// OfferSignIn offers the sign-in, the first time it is needed in this process, and says whether sbx was signed in; a command
+// needing it while it is asked waits for, and shares, the answer; one after that is offered nothing.
 func OfferSignIn() bool {
-	signIn := SignIn
-	if signIn == nil || !signInOffered.CompareAndSwap(false, true) {
+	offer := signIn.Load()
+	if offer == nil {
 		return false
 	}
-	return signIn()
+	signInOffer.mu.Lock()
+	switch {
+	case signInOffer.answered:
+		signInOffer.mu.Unlock()
+		return false
+	case signInOffer.asking != nil:
+		asking := signInOffer.asking
+		signInOffer.mu.Unlock()
+		<-asking
+		signInOffer.mu.Lock()
+		defer signInOffer.mu.Unlock()
+		return signInOffer.ok
+	}
+	asking := make(chan struct{})
+	signInOffer.asking = asking
+	signInOffer.mu.Unlock()
+	ok := (*offer)()
+	signInOffer.mu.Lock()
+	signInOffer.ok, signInOffer.answered = ok, true
+	signInOffer.mu.Unlock()
+	close(asking)
+	return ok
 }
 
 // sbxSignedOut says whether what sbx printed says that it isn't signed in to Docker, or that the sign-in it holds has expired,
@@ -60,7 +102,7 @@ func watching(w io.Writer, seen *tail) io.Writer { return io.MultiWriter(w, seen
 // when what it says is also kept in seen, to tell a signed-out sbx by. A pipe can change what sbx (and the agent's terminal
 // program it attaches) make of the terminal, so it is only put there when it can be of use.
 func terminalStderr(seen *tail) io.Writer {
-	if SignIn == nil {
+	if !CanOfferSignIn() {
 		return os.Stderr
 	}
 	return watching(os.Stderr, seen)

@@ -39,7 +39,7 @@ func realSbxSignInSteps() sbxSignInSteps {
 	}
 }
 
-// signInOnTheTerminal is sbxrun.SignIn for a command run on a terminal: the sign-in offered, with as long as a browser sign-in
+// signInOnTheTerminal is the sign-in offered (sbxrun.SetSignIn) for a command run on a terminal: the sign-in offered, with as long as a browser sign-in
 // takes.
 func signInOnTheTerminal() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)

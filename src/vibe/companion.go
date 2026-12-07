@@ -412,7 +412,7 @@ func permissionModeFor(inst state.Instance, kept profileChoice) *companion.Permi
 func startCompanion(lay layout.Layout, args cliargs.Args, name string) (stop func(), serving bool, cancel func() []string, authors *authorDesk) {
 	// From here the page shares the process, asking sbx on its own, and then a terminal session may hold the terminal: nobody is
 	// to be asked to sign sbx in over either. The start has already got sbx ready (ensureSbxReady).
-	sbxrun.SignIn = nil
+	sbxrun.SetSignIn(nil)
 	stop = func() {}
 	cancel = func() []string { return nil }
 	vibeHome := lay.Home

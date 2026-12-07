@@ -13,15 +13,14 @@ import (
 // Once a page is served it asks sbx on its own, from its requests: a sign-in offered then would put sbx's menu on the terminal
 // from a request, and hold it for minutes (review #182: --manage's Profiles page did).
 func TestServingAPageStopsSignInsBeingOffered(t *testing.T) {
-	was := sbxrun.SignIn
-	t.Cleanup(func() { sbxrun.SignIn = was })
-	sbxrun.SignIn = func() bool { t.Error("offered"); return false }
+	t.Cleanup(func() { sbxrun.SetSignIn(nil) })
+	sbxrun.SetSignIn(func() bool { t.Error("offered"); return false })
 	srv, err := servePage(companion.Config{Token: strings.Repeat("0123456789abcdef", 4), Port: 0})
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv.Close()
-	if sbxrun.SignIn != nil {
+	if sbxrun.CanOfferSignIn() {
 		t.Error("a sign-in is still offered with a page served")
 	}
 }
