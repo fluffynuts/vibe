@@ -490,7 +490,7 @@ func startCompanion(lay layout.Layout, args cliargs.Args, name string) (stop fun
 	}
 	// One for the page's colour and its picker: they share what was last found of the theme.
 	theme := themeDeskFor(lay, name, inst, agent)
-	srv, err := companion.Start(companion.Config{
+	srv, err := servePage(companion.Config{
 		Sandbox:                name,
 		Agent:                  agent,
 		Token:                  token,
