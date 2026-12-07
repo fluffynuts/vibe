@@ -8,8 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"vibe/internal/companion"
 	"vibe/internal/layout"
 	"vibe/internal/running"
+	"vibe/internal/sbxtest"
 	"vibe/internal/signin"
 )
 
@@ -204,5 +206,18 @@ func TestARefusalOnASandboxMadeForAnAPIKeySaysASignInNeedsARebuild(t *testing.T)
 	}
 	if part := card("none"); strings.Contains(part.Detail, "rebuil") {
 		t.Errorf("a sandbox of another mode is told to rebuild: %+v", part)
+	}
+}
+
+// A sandbox stopped, restarted or rebuilt from the page is no longer the one its last check was of: the check is forgotten, so
+// the card reads it afresh and the start-up checks it again, rather than going on saying "a prompt was answered".
+func TestChangingTheSandboxFromThePageForgetsItsLastCheck(t *testing.T) {
+	sbxtest.OnPath(t, "echo 'sbx said no' >&2\nexit 1\n")
+	t.Cleanup(func() { trials.forget("box") })
+	trials.record("box", signin.Trial{State: signin.TrialWorks})
+	a := &companionAdmin{lay: layout.New(t.TempDir(), t.TempDir()), name: "box", target: t.TempDir()}
+	a.do(context.Background(), companion.AdminAction{Kind: companion.AdminStop})
+	if t2, ok := trials.of("box"); ok {
+		t.Errorf("still remembers %+v", t2)
 	}
 }

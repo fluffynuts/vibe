@@ -67,7 +67,8 @@ func TrialLine(line []byte) (Trial, bool) {
 var TrialUnanswered = Trial{State: TrialUnknown, Detail: "the agent ended without answering"}
 
 // WithTrial is part, the agent's sign-in as `claude auth status` says it, with what a trial of it found: a refusal or a missing
-// sign-in overrules it, an answer confirms it, and a trial that couldn't tell is said beside it, changing nothing.
+// sign-in overrules it, an answer confirms it (but never a sign-in claude says is gone), and a trial that couldn't tell is said
+// beside it, changing nothing.
 func WithTrial(part Part, t Trial) Part {
 	switch t.State {
 	case TrialChecking:
@@ -77,6 +78,10 @@ func WithTrial(part Part, t Trial) Part {
 	case TrialSignedOut:
 		part.State, part.Detail = SignedOut, t.Detail
 	case TrialWorks:
+		// What claude says now of a sign-in that is gone (a sign-out, a rebuild since) is newer than an answer before it.
+		if part.State == SignedOut {
+			break
+		}
 		if part.State != SignedIn {
 			part.State, part.Detail = SignedIn, ""
 		}

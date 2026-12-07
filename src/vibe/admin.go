@@ -196,6 +196,8 @@ func (a *companionAdmin) do(ctx context.Context, action companion.AdminAction) e
 	if companion.TakesTheSandboxAway(action.Kind) {
 		sandboxBeingChanged.Store(true)
 		defer sandboxBeingChanged.Store(false)
+		// The last check of its agent was of the sandbox as it was: the card reads it afresh, and its start-up checks again.
+		trials.forget(a.name)
 	}
 	if pageActionStartsAVM(action.Kind) {
 		if err := vmCheck(); err != nil {

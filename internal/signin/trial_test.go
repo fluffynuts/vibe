@@ -104,3 +104,12 @@ func TestATrialUnderWaySaysChecking(t *testing.T) {
 		t.Fatalf("got %+v", part)
 	}
 }
+
+// A check that worked says what was so then: claude saying now that it isn't signed in (a sign-out, a rebuild since) is not
+// overruled by it.
+func TestAWorkingTrialDoesNotOverruleASignedOutReading(t *testing.T) {
+	part := WithTrial(Part{State: SignedOut, Manual: claudeManual}, Trial{State: TrialWorks})
+	if part.State != SignedOut {
+		t.Fatalf("got %+v", part)
+	}
+}
