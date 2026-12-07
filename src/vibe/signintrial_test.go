@@ -264,3 +264,46 @@ func TestARestartForASignInThatFailsLeavesTheNextStartToCheck(t *testing.T) {
 		t.Error("a failed restart left the next start-up's check skipped")
 	}
 }
+
+// The check is the light one (no tools, no MCP servers, no customisations, a one-line system prompt: about 600 tokens, where
+// the agent's whole set-up is about 35,000; review #186), and the full one only where Claude Code doesn't know a flag the light
+// one uses (an older one): what was run is said in the order it was.
+func TestTheCheckIsTheLightOneFallingBackToTheFullOnOnAnOlderClaude(t *testing.T) {
+	answer := func(onLine func([]byte)) { onLine([]byte(`{"type":"result","is_error":false,"result":"OK"}`)) }
+	var ran []string
+	run := func(older bool) func(ctx context.Context, script string, onLine func([]byte)) error {
+		return func(ctx context.Context, script string, onLine func([]byte)) error {
+			ran = append(ran, script)
+			if older && strings.Contains(script, "--safe-mode") {
+				return errors.New("exit status 1: error: unknown option '--safe-mode'")
+			}
+			answer(onLine)
+			return nil
+		}
+	}
+	if got := runTrial(context.Background(), lightThenFull(run(false))); got.State != signin.TrialWorks || len(ran) != 1 || ran[0] != trialPrompt {
+		t.Fatalf("got %+v, ran %q: want the light check alone", got, ran)
+	}
+	for _, flag := range []string{"--tools ''", "--strict-mcp-config", "--safe-mode", "--system-prompt"} {
+		if !strings.Contains(trialPrompt, flag) {
+			t.Errorf("the light check lacks %s: %s", flag, trialPrompt)
+		}
+	}
+	ran = nil
+	if got := runTrial(context.Background(), lightThenFull(run(true))); got.State != signin.TrialWorks || len(ran) != 2 || ran[1] != trialPromptFull {
+		t.Fatalf("got %+v, ran %q: want the light check, then the full one", got, ran)
+	}
+}
+
+// Only a flag Claude Code doesn't know has the full check run: any other failure is the check's answer.
+func TestACheckThatFailsOtherwiseIsNotRunAgain(t *testing.T) {
+	var ran int
+	run := func(ctx context.Context, script string, onLine func([]byte)) error {
+		ran++
+		return errors.New("exit status 1: sbx exec failed")
+	}
+	runTrial(context.Background(), lightThenFull(run))
+	if ran != 1 {
+		t.Errorf("ran %d times", ran)
+	}
+}

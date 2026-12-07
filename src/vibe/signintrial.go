@@ -23,14 +23,32 @@ var trialWithin = 90 * time.Second
 
 // trialPrompt is the trial: the least a turn can be, on the cheapest model, kept out of the agent's sessions (and so out of the
 // conversation and its history). stream-json is what says a refused key as it is retried; it needs --verbose with --print.
-const trialPrompt = "claude --print --no-session-persistence --model haiku --output-format stream-json --verbose 'Reply with OK'"
+// It loads nothing of the agent's set-up (tools, MCP servers, instructions, plugins, Claude Code's own system prompt): about
+// 600 tokens, where the whole set-up is about 35,000 (measured 2026-12-07, Claude Code 2.1.333). --bare would be lighter still,
+// but never reads an OAuth sign-in, which is what is being tried.
+const trialPrompt = "claude --print --no-session-persistence --model haiku --output-format stream-json --verbose " +
+	`--tools '' --strict-mcp-config --mcp-config '{"mcpServers":{}}' --safe-mode --system-prompt 'Reply with OK.' 'Reply with OK'`
+
+// trialPromptFull is the trial with the agent's whole set-up, for a Claude Code too old to know the light one's flags.
+const trialPromptFull = "claude --print --no-session-persistence --model haiku --output-format stream-json --verbose 'Reply with OK'"
 
 // trySignIn tries the sandbox's agent with a tiny prompt, run as the agent would run a turn, through sbx: what `claude auth
 // status` can't say, whether Anthropic takes the credential. What it found is kept for the Sign-in card.
 func trySignIn(ctx context.Context, name string) signin.Trial {
-	return tryWith(ctx, name, func(ctx context.Context, onLine func([]byte)) error {
-		return sbxrun.ExecStream(ctx, name, "", nil, onLine, asAgent(trialPrompt)...)
-	})
+	return tryWith(ctx, name, lightThenFull(func(ctx context.Context, script string, onLine func([]byte)) error {
+		return sbxrun.ExecStream(ctx, name, "", nil, onLine, asAgent(script)...)
+	}))
+}
+
+// lightThenFull runs the light trial with run, and the full one where Claude Code didn't know a flag of the light one's.
+func lightThenFull(run func(ctx context.Context, script string, onLine func([]byte)) error) func(ctx context.Context, onLine func([]byte)) error {
+	return func(ctx context.Context, onLine func([]byte)) error {
+		err := run(ctx, trialPrompt, onLine)
+		if err != nil && strings.Contains(err.Error(), "unknown option") {
+			return run(ctx, trialPromptFull, onLine)
+		}
+		return err
+	}
 }
 
 // tryWith is trySignIn running the trial with run: recorded as checking while it runs (the card says so, rather than what

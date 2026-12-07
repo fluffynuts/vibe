@@ -4091,7 +4091,7 @@
   }
 
   // Whether each start tries the agent with a tiny prompt: what claude auth status can't say, whether Anthropic takes its
-  // credential. A few tokens a start, so it can be turned off; kept in the profile.
+  // credential. About 600 tokens a start, so it can be turned off; kept in the profile.
   function signInTrialOption() {
     const box = el('input', { type: 'checkbox', checked: signInShown.trialAtStart !== false })
     box.addEventListener('change', async () => {
@@ -4099,7 +4099,7 @@
       if (!res.ok) { box.checked = !box.checked; signInProblem("Couldn't keep that: " + (res.body.error || 'HTTP ' + res.status)); return }
       signInShown.trialAtStart = box.checked
     })
-    return el('label', { class: 'signin-trial' }, box, ' Try the agent with a tiny prompt each time vibe starts the sandbox (a few tokens), so a refused key or a lapsed sign-in is found before you send anything')
+    return el('label', { class: 'signin-trial' }, box, ' Try the agent with a tiny prompt each time vibe starts the sandbox (about 600 tokens), so a refused key or a lapsed sign-in is found before you send anything')
   }
 
   // The other way to sign Claude in: an API key, for someone who has one and not a subscription. It is kept in sbx, which hands
@@ -4192,7 +4192,7 @@
     // A sign-in begun before this page was opened (or reloaded) is picked up, not lost.
     if (state.signinStart && !signInShown.watching) await followSignIn(true)
   }
-  // Check now tries the agent first, where the page can (a few tokens, only when asked), so the card says what is so, not only
+  // Check now tries the agent first, where the page can (about 600 tokens, only when asked), so the card says what is so, not only
   // that a credential is set.
   async function checkSignInNow() {
     if (state.signinTrial) {

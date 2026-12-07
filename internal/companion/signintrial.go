@@ -31,7 +31,7 @@ type SignInTrial struct {
 var signInTrialFeature = feature{func(s *Server) bool { return s.cfg.SignInTrial != nil },
 	"this page can't try the agent's sign-in", 1 << 10}
 
-// signInTrialRun tries the agent now, for Check now and after a key is stored: a few tokens, so only when asked.
+// signInTrialRun tries the agent now, for Check now and after a key is stored: about 600 tokens, so only when asked.
 func (s *Server) signInTrialRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.cfg.SignInTrial.Run(r.Context()))
 }
