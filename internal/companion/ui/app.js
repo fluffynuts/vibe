@@ -1099,7 +1099,7 @@
         if (!checking) loadSignIn(true)
         else if (signInShown.parts) renderSignInPart('signin-agent', signInShown.agent, { state: 'checking', detail: 'trying the agent with a tiny prompt…', manual: [] }, 'agent')
       }
-      if (checking) $('signin-check').disabled = true
+      showCheckNow()
       signInShown.trialSays = trialSays
       state.packages = res.body.packages
       state.packageSync = res.body.packageSync
@@ -4192,7 +4192,7 @@
     } finally {
       signInShown.checking = false
       // A check under way (Check now's, or the start-up's) keeps it off: a second would run beside it.
-      $('signin-check').disabled = !!signInShown.trying || (state.agentTrial || {}).state === 'checking'
+      showCheckNow()
       cardLoaded('signin')
     }
     if (signInShown.again) { signInShown.again = false; return loadSignIn() }
@@ -4201,6 +4201,18 @@
   }
   // Check now tries the agent first, where the page can (about 600 tokens, only when asked), so the card says what is so, not only
   // that a credential is set.
+  // checkNowOff says whether Check now is off: while a check runs (Check now's, or the start-up's), and while the agent is being
+  // signed in or the sandbox restarted or rebuilt, when a check could only find what is about to change.
+  function checkNowOff() {
+    const job = adminView.data && adminView.data.job
+    return !!signInShown.trying || !!signInShown.checking || !!signInShown.restarting ||
+      (state.agentTrial || {}).state === 'checking' ||
+      !!(signInShown.job && signInShown.job.running) ||
+      !!(job && job.running && (UNAVAILABLE_WHILE[job.kind] || job.kind === 'restart' || job.kind === 'stop'))
+  }
+
+  function showCheckNow() { $('signin-check').disabled = checkNowOff() }
+
   async function checkSignInNow() {
     if (state.signinTrial) {
       $('signin-check').disabled = true
@@ -4218,7 +4230,7 @@
         signInShown.trying = false
       }
       signInProblem(problem)
-      if (problem) { $('signin-check').disabled = false; return }
+      if (problem) { showCheckNow(); return }
     }
     await loadSignIn()
   }
@@ -4313,7 +4325,10 @@
     signInProblem(what === 'rebuild'
       ? 'Rebuilding the sandbox, so that it uses the new sign-in: ' + REBUILD_WHY
       : 'Restarting the sandbox, so that it uses the new sign-in…')
-    const job = await adminJobDone()
+    signInShown.restarting = true
+    showCheckNow()
+    let job
+    try { job = await adminJobDone() } finally { signInShown.restarting = false }
     if (job && (job.error || job.cancelled)) {
       signInProblem('The ' + what + (job.cancelled ? ' was cancelled' : ' failed: ' + job.error) + '. The Admin tab says what state the sandbox is in.')
       return
@@ -4400,6 +4415,7 @@
   function showSignInJob(job) {
     const box = $('signin-job')
     signInShown.job = job
+    showCheckNow()
     const late = signInShown.codeSent && signInShown.sentPolls >= CODE_PATIENCE_POLLS
     const key = JSON.stringify([job, signInShown.codeSent, late])
     if (key === signInShown.lastJob && !box.hidden) return
@@ -5145,6 +5161,7 @@
 
   function renderAdmin(data) {
     adminView.data = data
+    showCheckNow()
     const st = data.status || {}
     const job = data.job
     const busy = !!(job && job.running)

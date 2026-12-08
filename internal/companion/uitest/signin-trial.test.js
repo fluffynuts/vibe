@@ -433,3 +433,57 @@ test('a check the host never answers is said, and Check now comes back', async (
     assert.equal(p.$('signin-check').disabled, false)
   } finally { p.close() }
 })
+
+// A check while the agent is being signed in, or while the sandbox is restarted or rebuilt, can only find what is about to
+// change: Check now is off then (the user, in the Windows VM: it stayed on through the sign-in and the rebuild).
+async function pageDuring({ signInJob = { kind: '', lines: [] }, adminJob = null }) {
+  const p = await openPage({
+    routes: {
+      '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, conversation: true, admin: true, signin: true, signinStart: true,
+        signinTrial: true, agentTrial: { state: 'works' }, attention: {} }),
+      '/api/admin': () => ({ state: 'running', info: '', status: { exists: true, running: true, profile: 'p' }, job: adminJob }),
+      '/api/signin': () => ({ agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: SIGNED_IN }),
+      '/api/signin/job': () => signInJob,
+      '/api/signin/trial': { atStart: true, last: { state: 'works' } },
+      '/api/conversation': { events: [], last: 0, running: false },
+      '/api/log': { entries: [] },
+    },
+    storage: { 'vibe-companion-tab': 'admin' },
+  })
+  await p.settle()
+  return p
+}
+
+test('Check now is off while the agent is being signed in', async () => {
+  const p = await pageDuring({ signInJob: { kind: 'agent', running: true, done: false, ok: false, lines: ['Open this address…'] } })
+  try {
+    await p.every('pollSignInJob')
+    await p.settle()
+    assert.equal(p.$('signin-check').disabled, true)
+  } finally { p.close() }
+})
+
+test('Check now is off while the sandbox is rebuilt or restarted', async () => {
+  const p = await pageDuring({ adminJob: { kind: 'reinit', running: true, lines: ['rebuilding…'] } })
+  try {
+    await p.poll()
+    await p.settle()
+    assert.equal(p.$('signin-check').disabled, true)
+  } finally { p.close() }
+})
+
+test('Check now is off while the sandbox is restarted from the Admin tab', async () => {
+  const p = await pageDuring({ adminJob: { kind: 'restart', running: true, lines: ['restarting…'] } })
+  try {
+    await p.poll()
+    await p.settle()
+    assert.equal(p.$('signin-check').disabled, true)
+  } finally { p.close() }
+})
+
+test('Check now is on when nothing is under way', async () => {
+  const p = await pageDuring({})
+  try {
+    assert.equal(p.$('signin-check').disabled, false)
+  } finally { p.close() }
+})
