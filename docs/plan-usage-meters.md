@@ -1,8 +1,22 @@
-# Disk usage beside the CPU and memory bars (idea, not specced)
+# Usage meters: disk, and the agent's token use, on the top line (idea, not specced)
+
+Was the disk-usage plan; widened 2026-12-08 with the agent's token use (rate-limit windows), and with moving every meter (CPU,
+memory, disk, tokens) up to the page's top line. The disk sections are as they were.
+
+## Where the meters go
+
+Today CPU and memory sit at the right of the tabs' row. That row is getting busy (Conversation, Review, Network log, Network rules,
+Filesystem rules, Activity, Admin, Profiles, and the plans board's tab would be one more), while the top line (the sandbox's name,
+its folder and branch, the power button) has room to spare. **All the meters move to the top line, to the left of the power
+button**: CPU, memory, disk, then the token windows. Small and side by side, each with its label and a tooltip for the detail.
+Narrow windows: the meters fold to icons with their figure, then to their tooltip alone, before anything else on the line gives
+way (to work out when built). The tabs' row then holds the tabs alone.
 
 Asked for 2026-12-03, after a demo: a user whose disk was already quite full worried that using vibe would make them run out. The
 page shows CPU and memory at the top right, but says nothing about disk, so there was nothing to reassure them, or to warn them in
 time. To be specced, with answers to the questions below, before it is built, on a branch of its own.
+
+# Disk
 
 ## What the worry is really about
 
@@ -79,8 +93,54 @@ Questions 1 to 3 are for phase 2; phase 1 needs only 4 and 6.
 6. **Thresholds** for amber, red and the host warning, and whether the user can change them.
 7. **The terminal:** should `vibe` say at start when the host is nearly full, for users who don't keep the page open?
 
-## Tests (when built)
+# The agent's token use
+
+## The ask (2026-12-08)
+
+Show how much of the subscription's usage windows is used: the five-hour and seven-day limits a Claude subscription has, which
+otherwise show only when a turn is refused for them.
+
+## Where the figures come from (seen 2026-12-08, Claude Code 2.1.333)
+
+Claude Code's stream-json output (what vibe reads for every turn, and for the start-up's sign-in check) carries a line per turn:
+
+    {"type":"rate_limit_event","rate_limit_info":{"status":"allowed","rateLimitType":"five_hour",
+     "unifiedWindows":{"five_hour":{"utilization":0.04,"resetsAt":1796725800,"status":"allowed"},
+                       "seven_day":{"utilization":0.2,"resetsAt":1796806800,"status":"allowed"}},
+     "overageStatus":"rejected","isUsingOverage":false}}
+
+`utilization` is 0-1, `resetsAt` Unix seconds: the same as Anthropic's `anthropic-ratelimit-unified-5h/7d` response headers. vibe
+already receives it and ignores it (`internal/companion/conversation.go`, the `rate_limit_event` case). So:
+
+- **No request of vibe's own:** no tokens spent to read it, beyond the turns and the start-up check (about 600 tokens) that happen
+  anyway. Reading the headers directly would need the credential, which vibe never holds (sbx keeps it out of the sandbox) and a
+  request per reading.
+- **Keep the latest reading** per sandbox (with when it was read), put it in the page's state, and draw a meter for each window,
+  its reset time in the tooltip ("resets 18:30, in 3 h 10 min").
+
+## What the meters must say of themselves
+
+1. **As of this sandbox's last turn.** The windows are the account's: use elsewhere (claude.ai, other sandboxes, a terminal
+   session's agent) moves them unseen until the next turn here. The tooltip says how old the reading is; a reading older than its
+   window's reset is shown as unknown, not as the old figure.
+2. **Subscriptions only.** An API key has no such windows: what Claude Code sends then isn't known yet (to check); without a
+   reading, no token meters.
+3. **Claude Code's format, not a documented one.** Read loosely: a window, field or status it doesn't know is left out, never an
+   error; `status` other than "allowed" (near or at the limit) colours the meter.
+4. **Overage** (`overageStatus`, `isUsingOverage`): said in the tooltip when on; no meter of its own.
+
+## Questions
+
+1. Should the reading also be kept across vibe restarts (the last one, with its age), so the meters aren't empty until a turn?
+2. One reading for all the user's sandboxes (it is one account) rather than per sandbox: the newest any vibe has seen? That would
+   need sharing between vibes (a file under ~/.vibe, as the Activity tab's).
+3. A warning when a window passes some share (80%?), in the status balloon?
+
+# Tests (when built)
 
 - Go: parsing `df`'s output (mounts missing, a mount listed twice, odd sizes); choosing the fuller disk; the host reading behind an
   interface, so thresholds are tested without a real disk; no extra sbx exec per poll.
 - jsdom: the bar, its tooltip and its colours; the host warning.
+- Go: a `rate_limit_event` line kept as the latest reading (and one it can't read ignored); the page's state carrying it.
+- jsdom: the token meters, their reset times and the reading's age; none without a reading; a reading past its reset shown as
+  unknown; the meters on the top line, and folding on a narrow window.
