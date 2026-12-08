@@ -233,3 +233,14 @@ func TestACommandCancelledDuringTheSignInIsNotRunAgainAndSaysSo(t *testing.T) {
 		t.Errorf("sbx run %d times", calls())
 	}
 }
+
+// A command on the terminal that fails again after a sign-in says so as it always does, by its exit code alone: the second
+// failure, wrapped as having followed a sign-in, is still read as an exit code (review #202).
+func TestATerminalCommandFailingAgainAfterASignInGivesItsCodeAlone(t *testing.T) {
+	signIn, _, _ := signedOutSbx(t, false)
+	withSignInOffered(t, signIn)
+	code, err := Stop("box")
+	if code == 0 || err != nil {
+		t.Errorf("code %d, err %v: want the exit code alone", code, err)
+	}
+}

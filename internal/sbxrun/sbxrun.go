@@ -186,7 +186,9 @@ func runInheritUntil(stop <-chan struct{}, args ...string) (int, error) {
 		}
 		return seen.String(), err
 	})
-	if _, ended := err.(failedCode); ended {
+	// A non-zero exit is said by the code alone, however wrapped (as a second failure after a sign-in is).
+	var ended failedCode
+	if errors.As(err, &ended) {
 		err = nil
 	}
 	return code, err
