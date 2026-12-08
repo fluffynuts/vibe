@@ -128,9 +128,19 @@ func TestTheCardsSignInOpensNoBrowserTab(t *testing.T) {
 // A restart stops the sandbox under a terminal session in it: another vibe in the folder, not this headless one, nor a piece of
 // work (a rebuild) another vibe holds the folder for.
 func TestTerminalSessionsAreTheOtherVibesInTheFolder(t *testing.T) {
-	claims := []running.Claim{{PID: 10, Headless: true}, {PID: 11}, {PID: 12, Work: "rebuilding sandbox 'box'"}, {PID: 13}}
-	got := terminalSessions(claims, 13)
+	claims := []running.Claim{{PID: 10, Headless: true}, {PID: 11}, {PID: 12, Work: "rebuilding sandbox 'box'"}}
+	got := terminalSessions(claims, 10)
 	if len(got) != 1 || got[0] != "a terminal session (vibe, PID 11)" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// A page served by a terminal vibe (not a headless one) is that terminal's session's: a restart for a sign-in would cut it off
+// too, so it is named, as "this terminal's session", and the restart waits to be told (review #196).
+func TestATerminalVibesOwnSessionIsNamedAsWhatARestartWouldStop(t *testing.T) {
+	claims := []running.Claim{{PID: 11}, {PID: 13}}
+	got := terminalSessions(claims, 13)
+	if len(got) != 2 || got[0] != "a terminal session (vibe, PID 11)" || got[1] != "this terminal's session (vibe, PID 13)" {
 		t.Fatalf("got %q", got)
 	}
 }

@@ -143,14 +143,20 @@ func signInTrialFor(name, agent, target string, kept profileChoice) *companion.S
 	}
 }
 
-// terminalSessions are the vibes in the folder other than this one (self) with a terminal on the sandbox, which a restart
-// would stop under the user: not a headless one, nor one holding the folder for a piece of work.
+// terminalSessions are the vibes in the folder with a terminal on the sandbox, which a restart would stop under the user: not a
+// headless one, nor one holding the folder for a piece of work. This vibe (self) is one of them when it is a terminal session
+// (the page is then served from it), and is named so.
 func terminalSessions(claims []running.Claim, self int) []string {
 	var sessions []string
 	for _, c := range claims {
-		if c.PID != self && !c.Headless && c.Work == "" {
-			sessions = append(sessions, fmt.Sprintf("a terminal session (vibe, PID %d)", c.PID))
+		if c.Headless || c.Work != "" {
+			continue
 		}
+		if c.PID == self {
+			sessions = append(sessions, fmt.Sprintf("this terminal's session (vibe, PID %d)", c.PID))
+			continue
+		}
+		sessions = append(sessions, fmt.Sprintf("a terminal session (vibe, PID %d)", c.PID))
 	}
 	return sessions
 }
