@@ -96,15 +96,17 @@ test('a trial that worked says nothing on the Conversation tab', async () => {
 })
 
 // signingInThen is signingIn with a host that answers a restart as restart says, and tries as found (in turn, per try).
-async function signingInThen({ restart, found, job = { kind: 'restart', running: false } }) {
+async function signingInThen({ restart, found, job = { kind: 'restart', running: false }, adminAnswer, before }) {
   const host = { job: { kind: '', running: false, done: false, ok: false, lines: [] }, tries: 0, restarts: [] }
   const p = await openPage({
+    before,
     routes: {
       '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, conversation: true, admin: true, signin: true, signinStart: true,
         signinTrial: true, agentTrial: { state: 'refused', detail: 'refused' }, attention: {} }),
       // What the card says while the restart (or rebuild) is waited for is kept, as the user would see it then.
       '/api/admin': () => {
         if (host.restarts.length && host.page) host.duringJob = host.page.$('signin-status').textContent
+        if (adminAnswer && host.restarts.length) return adminAnswer()
         return { state: 'running', info: '', job }
       },
       '/api/signin': () => ({ agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: REFUSED }),
@@ -517,5 +519,26 @@ test('Check now reads the card once, and the poll after it not again', async () 
     await p.poll()
     await p.settle()
     assert.equal(reads() - before, 1, 'the card was read again for an answer the page already had')
+  } finally { p.close() }
+})
+
+// A host that stops answering while the sandbox is restarted for a sign-in isn't waited on for ever: after a minute of no
+// answer, the card says so, and Check now is on again (review #198). The page's timers run at once here.
+test('a restart the host stops answering about is given up on, and said', async () => {
+  const p = await signingInThen({
+    restart: () => ({ restarting: true }),
+    found: [REFUSED_TRY, REFUSED_TRY],
+    adminAnswer: () => ({ status: 503, body: { error: 'the host is busy' } }),
+    // The page's wait between looks at the job (1.5 s) runs at once here, so a minute of no answer passes in an instant.
+    before: (w) => { const at = w.setTimeout.bind(w); w.setTimeout = (fn, ms) => at(fn, ms === 1500 ? 0 : ms) },
+  })
+  try {
+    // Each of the forty looks takes a turn of the timers (1 ms at least): waited for by what it comes to, up to 5 s.
+    for (const until = Date.now() + 5000; Date.now() < until && !/stopped answering/.test(p.$('signin-status').textContent);) {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    assert.match(p.$('signin-status').textContent, /stopped answering/)
+    await p.settle()
+    assert.equal(p.$('signin-check').disabled, false, 'Check now stayed off')
   } finally { p.close() }
 })

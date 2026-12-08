@@ -4335,7 +4335,12 @@
     signInShown.restarting = true
     showCheckNow()
     let job
-    try { job = await adminJobDone() } finally { signInShown.restarting = false }
+    try { job = await adminJobDone() } finally { signInShown.restarting = false; showCheckNow() }
+    if (job && job.unanswered) {
+      signInProblem('vibe stopped answering while the sandbox was ' + (what === 'rebuild' ? 'rebuilt' : 'restarted') +
+        '. Once it answers again, the Admin tab says what state the sandbox is in, and Check now tries the agent.')
+      return
+    }
     if (job && (job.error || job.cancelled)) {
       signInProblem('The ' + what + (job.cancelled ? ' was cancelled' : ' failed: ' + job.error) + '. The Admin tab says what state the sandbox is in.')
       return
@@ -4361,19 +4366,27 @@
     }
   }
 
+  // ADMIN_UNANSWERED_POLLS is how many looks at the job in a row may go unanswered (a minute's) before adminJobDone gives up.
+  const ADMIN_UNANSWERED_POLLS = 40
+
   // adminJobDone waits for the Admin tab's job (a restart, a rebuild) to end, looking every 1.5 s, and gives it as it ended
-  // (its error, or that it was cancelled), or null when it couldn't be read. It waits as long as the job runs: the host only
-  // warns of one running long (a big rebuild), and that warning is said here meanwhile.
+  // (its error, or that it was cancelled; null when there is none), or { unanswered: true } when the host hasn't answered for a
+  // minute. It waits as long as the job runs and the host answers: the host only warns of one running long (a big rebuild),
+  // and that warning is said here meanwhile.
   async function adminJobDone() {
-    for (;;) {
+    for (let unanswered = 0; unanswered < ADMIN_UNANSWERED_POLLS;) {
       try {
         const res = await api('/api/admin')
-        const job = res.ok ? res.body.job : null
-        if (res.ok && !(job && job.running)) return job || null
-        if (job && job.warning) signInProblem(job.warning)
-      } catch (e) { /* the host didn't answer this time: ask again */ }
+        if (res.ok) {
+          unanswered = 0
+          const job = res.body.job
+          if (!(job && job.running)) return job || null
+          if (job.warning) signInProblem(job.warning)
+        } else unanswered++
+      } catch (e) { unanswered++ }
       await new Promise((resolve) => setTimeout(resolve, 1500))
     }
+    return { unanswered: true }
   }
 
   // Signed in, the next thing is to prompt the agent, which isn't obvious to someone new: go there, if still here.
