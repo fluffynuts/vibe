@@ -27,8 +27,8 @@ func SetSignIn(offer func() bool) {
 func CanOfferSignIn() bool { return signIn.Load() != nil }
 
 // signInOffer is this process's one offer of the sign-in: the first command to need it asks, and others needing it meanwhile
-// (run side by side) wait for its answer and share it. Once it has been answered it isn't offered again: a command that finds sbx
-// signed out after that is told as sbx said, so nobody is asked round and round.
+// (run side by side) wait for its answer and share it. Once it has been answered it isn't offered again: a command asking after
+// is given that answer (each command runs again only once), so nobody is asked round and round.
 var signInOffer struct {
 	mu       sync.Mutex
 	asking   chan struct{} // closed once answered; nil until asked
@@ -37,7 +37,7 @@ var signInOffer struct {
 }
 
 // OfferSignIn offers the sign-in, the first time it is needed in this process, and says whether sbx was signed in; a command
-// needing it while it is asked waits for, and shares, the answer; one after that is offered nothing.
+// needing it while it is asked waits for, and shares, the answer; one after that is given the answer, without being asked.
 func OfferSignIn() bool {
 	offer := signIn.Load()
 	if offer == nil {
@@ -46,8 +46,10 @@ func OfferSignIn() bool {
 	signInOffer.mu.Lock()
 	switch {
 	case signInOffer.answered:
-		signInOffer.mu.Unlock()
-		return false
+		// Not asked again; but a command that found sbx signed out beside the one that asked, and asks only now, is given the
+		// answer: a sign-in made is one it can run again after.
+		defer signInOffer.mu.Unlock()
+		return signInOffer.ok
 	case signInOffer.asking != nil:
 		asking := signInOffer.asking
 		signInOffer.mu.Unlock()

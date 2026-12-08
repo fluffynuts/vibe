@@ -61,7 +61,8 @@ func TestACommandThatFindsSbxSignedOutOffersTheSignInAndRunsAgain(t *testing.T) 
 	}
 }
 
-// A sign-in that didn't mend it isn't offered again, nor the command run a third time: the user is told, not kept going round.
+// A sign-in that didn't mend it isn't offered again, nor any command run more than once again: the user is told, not kept going
+// round. (The second command, finding the sign-in made, runs again once, as one beside the sign-in would: review #199.)
 func TestASignInThatDoesNotMendItEndsWithWhatSbxSaidAndThatItWasTried(t *testing.T) {
 	signIn, offered, calls := signedOutSbx(t, false)
 	withSignInOffered(t, signIn)
@@ -72,8 +73,8 @@ func TestASignInThatDoesNotMendItEndsWithWhatSbxSaidAndThatItWasTried(t *testing
 	if _, err := captureOutContext(t.Context(), "ls"); err == nil {
 		t.Fatal("worked")
 	}
-	if *offered != 1 || calls() != 3 {
-		t.Errorf("sign-in offered %d times, sbx run %d times: want once, and no more than one retry", *offered, calls())
+	if *offered != 1 || calls() != 4 {
+		t.Errorf("sign-in offered %d times, sbx run %d times: want one offer, and each command run again no more than once", *offered, calls())
 	}
 }
 
@@ -153,8 +154,14 @@ func TestSbxsStderrIsTheTerminalUnlessASignInCanBeOffered(t *testing.T) {
 // also shows the offer is read and set without a race.
 func TestCommandsThatFindSbxSignedOutAtOnceShareOneSignIn(t *testing.T) {
 	signIn, offered, calls := signedOutSbx(t, true)
-	slow := func() bool { time.Sleep(200 * time.Millisecond); return signIn() }
-	withSignInOffered(t, slow)
+	// The sign-in is made once all three have found sbx signed out: no sleep standing in for that (review #199).
+	afterAll := func() bool {
+		for until := time.Now().Add(10 * time.Second); calls() < 3 && time.Now().Before(until); {
+			time.Sleep(time.Millisecond)
+		}
+		return signIn()
+	}
+	withSignInOffered(t, afterAll)
 	errs := make(chan error, 3)
 	for i := 0; i < 3; i++ {
 		go func() { _, err := captureOutContext(t.Context(), "ls"); errs <- err }()
@@ -173,4 +180,18 @@ func resetSignInOffer() {
 	signInOffer.mu.Lock()
 	defer signInOffer.mu.Unlock()
 	signInOffer.asking, signInOffer.answered, signInOffer.ok = nil, false, false
+}
+
+// Once the offer has been answered yes, a command that found sbx signed out before the sign-in ended (beside the one that asked)
+// but asks after it is given that yes, and runs again, rather than failing though sbx is signed in now; nobody is asked twice
+// (review #199).
+func TestAnOfferAnsweredYesIsGivenToThoseWhoAskAfter(t *testing.T) {
+	asked := 0
+	withSignInOffered(t, func() bool { asked++; return true })
+	if !OfferSignIn() || !OfferSignIn() {
+		t.Fatal("a sign-in made was not given to the second asking")
+	}
+	if asked != 1 {
+		t.Errorf("asked %d times", asked)
+	}
 }
