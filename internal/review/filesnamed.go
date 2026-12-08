@@ -2,6 +2,8 @@ package review
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"path"
 	"path/filepath"
 	"sort"
@@ -12,17 +14,42 @@ import (
 // git keeps or would (tracked and still there, or untracked and not ignored), never one in an ignored folder (node_modules), nor
 // one outside dir. For a file an agent named without its folder ("update-info.ts", the second of two in one folder), so the
 // page can find which it is, when only one is. One look at the repository for all of names.
+// A dir in no repository gives ErrNotRepository.
 func FilesNamed(ctx context.Context, dir string, names []string) (map[string][]string, error) {
-	var out map[string][]string
-	return out, isolated(ctx, "filesNamed", helperArgs{Dir: dir, Names: names}, &out)
-}
-
-func filesNamed(dir string, names []string) (map[string][]string, error) {
-	r, err := open(dir)
-	if err != nil {
+	var out namedFiles
+	if err := isolated(ctx, "filesNamed", helperArgs{Dir: dir, Names: names}, &out); err != nil {
 		return nil, err
 	}
+	if out.NotRepository {
+		return nil, ErrNotRepository
+	}
+	return out.Found, nil
+}
+
+// ErrNotRepository is a folder in no git repository: an answer, not a failure.
+var ErrNotRepository = errors.New("not in a git repository")
+
+// namedFiles is the helper's answer to FilesNamed: a folder in no repository is said in it, not as an error, which the helper
+// can only pass on as words.
+type namedFiles struct {
+	Found         map[string][]string `json:"found"`
+	NotRepository bool                `json:"notRepository,omitempty"`
+}
+
+func filesNamed(dir string, names []string) (namedFiles, error) {
+	r, err := openRepo(dir)
+	if errors.Is(err, errNotRepository) {
+		return namedFiles{NotRepository: true}, nil
+	}
+	if err != nil {
+		return namedFiles{}, fmt.Errorf("%s can't be read as a git repository: %w", dir, err)
+	}
 	defer r.close()
+	found, err := filesNamedIn(r, dir, names)
+	return namedFiles{Found: found}, err
+}
+
+func filesNamedIn(r *repository, dir string, names []string) (map[string][]string, error) {
 	idx, err := r.git.Storer.Index()
 	if err != nil {
 		return nil, err

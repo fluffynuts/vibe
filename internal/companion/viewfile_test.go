@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"vibe/internal/review"
 )
 
 // workspaceWith is a workspace folder holding files (name -> text), and a
@@ -412,5 +415,70 @@ func TestALookForNamesThatFailsIsLogged(t *testing.T) {
 	do(t, s, req{path: "/api/workspace-files/named?name=update-info.ts", headers: authed(nil)})
 	if !strings.Contains(strings.Join(logged, "\n"), "the helper died") {
 		t.Errorf("logged %q", logged)
+	}
+}
+
+// A workspace in no repository is answered "no file" for a while, with no helper started and nothing logged each time; once it
+// becomes one (git init) and the while is past, its files are found (review #194).
+func TestAWorkspaceInNoRepositoryIsKeptSoAWhileAndFoundOnceItIsOne(t *testing.T) {
+	ws, _ := workspaceWith(t, map[string]string{"local-tasks/update-info.ts": "x"})
+	repo := false
+	walks := standInForFilesNamed(t, func(names []string) (map[string][]string, error) {
+		if !repo {
+			return nil, review.ErrNotRepository
+		}
+		return map[string][]string{"update-info.ts": {"local-tasks/update-info.ts"}}, nil
+	})
+	s := viewServer(t, ws)
+	var logged []string
+	s.cfg.Log = func(line string) { logged = append(logged, line) }
+	now := time.Now()
+	s.clock = func() time.Time { return now }
+	ask := func(name string) string {
+		return do(t, s, req{path: "/api/workspace-files/named?name=" + name, headers: authed(nil)}).Body.String()
+	}
+	ask("update-info.ts")
+	ask("other.ts")
+	if *walks != 1 || len(logged) != 0 {
+		t.Errorf("%d walks, logged %q: want one walk for the workspace, nothing logged", *walks, logged)
+	}
+	repo = true
+	now = now.Add(namesKeptFor + time.Second)
+	if got := ask("update-info.ts"); !strings.Contains(got, "local-tasks/update-info.ts") {
+		t.Errorf("after git init: %s", got)
+	}
+}
+
+// A page that went away mid-look (its request cancelled) isn't a failure to log.
+func TestALookForNamesEndedByThePageIsNotLogged(t *testing.T) {
+	ws, _ := workspaceWith(t, map[string]string{"top.md": "x"})
+	standInForFilesNamed(t, func([]string) (map[string][]string, error) {
+		return nil, fmt.Errorf("reading the repository took too long, and was stopped: %w", context.Canceled)
+	})
+	s := viewServer(t, ws)
+	var logged []string
+	s.cfg.Log = func(line string) { logged = append(logged, line) }
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	s.foundByName(ctx, []string{"update-info.ts"})
+	if len(logged) != 0 {
+		t.Errorf("logged %q", logged)
+	}
+}
+
+// What names were found to be is dropped once past its while, so the server doesn't keep every name ever asked.
+func TestNamesPastTheirWhileAreDropped(t *testing.T) {
+	ws, _ := workspaceWith(t, map[string]string{"top.md": "x"})
+	standInForFilesNamed(t, func(names []string) (map[string][]string, error) { return map[string][]string{}, nil })
+	s := viewServer(t, ws)
+	now := time.Now()
+	s.clock = func() time.Time { return now }
+	s.foundByName(context.Background(), []string{"a.ts"})
+	now = now.Add(namesKeptFor + time.Second)
+	s.foundByName(context.Background(), []string{"b.ts"})
+	s.namesSeen.mu.Lock()
+	defer s.namesSeen.mu.Unlock()
+	if _, kept := s.namesSeen.at["a.ts"]; kept {
+		t.Error("a name past its while is still kept")
 	}
 }

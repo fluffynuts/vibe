@@ -2,6 +2,7 @@ package review
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -56,5 +57,15 @@ func TestFilesAreFoundByNameWalkingOnlyTheFolderAskedAbout(t *testing.T) {
 	got, err := FilesNamed(context.Background(), filepath.Join(dir, "src"), []string{"app.ts"})
 	if err != nil || !reflect.DeepEqual(got, map[string][]string{"app.ts": {"app.ts"}}) {
 		t.Errorf("got %q, %v", got, err)
+	}
+}
+
+// A folder in no repository is said to be one (ErrNotRepository), told apart from a failure, so its caller can keep the answer
+// rather than take it for a fault each time (review #194).
+func TestFilesNamedInAFolderOfNoRepositorySaysSo(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "app.ts", "a")
+	if _, err := FilesNamed(context.Background(), dir, []string{"app.ts"}); !errors.Is(err, ErrNotRepository) {
+		t.Fatalf("got %v, want ErrNotRepository", err)
 	}
 }
