@@ -111,7 +111,7 @@ func TestTheInstructionsAnAgentWithReviewsAlwaysLoadsSayToNameFilesInFull(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(merged, "path from the repository's top") {
+	if !strings.Contains(merged, "path from the top of the folder you work in") {
 		t.Errorf("the always-loaded instructions don't say to name files in full:\n%s", merged)
 	}
 }

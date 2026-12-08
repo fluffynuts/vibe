@@ -252,15 +252,19 @@ func TestAgentsWithReviewsAreToldToWritePullRequestsAsPRN(t *testing.T) {
 	}
 }
 
-// The page makes a path from the repository's top a button that shows the file: an agent with reviews (a page) is told to
-// name files so, in full each time, even the second of two in one folder (agents wrote "a/b.ts and c.ts").
+// The page makes a path from the workspace's top (the folder the agent works in) a button that shows the file: an agent with
+// reviews (a page) is told to name files so, in full each time, even the second of two in one folder (agents wrote "a/b.ts and
+// c.ts"). Not from the repository's top: in a workspace below it, such a path is no button (review #195).
 func TestAgentsWithReviewsAreToldToNameFilesByTheirWholePath(t *testing.T) {
 	kit := "## Other\n\nThings.\n\n" + ReviewsHeading + "\n\nUse vibe-review.\n"
 	got := WithFilePathRule("Be kind.", kit)
-	for _, want := range []string{"Be kind.", "path from the repository's top", "in full", "same folder"} {
+	for _, want := range []string{"Be kind.", "path from the top of the folder you work in", "in full", "same folder"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q:\n%s", want, got)
 		}
+	}
+	if strings.Contains(got, "repository's top") {
+		t.Errorf("says the repository's top, which the page doesn't resolve paths from:\n%s", got)
 	}
 	if rule, mine := strings.Index(got, "in full"), strings.Index(got, "Be kind."); rule < 0 || mine < rule {
 		t.Errorf("the rule isn't ahead of the user's instructions:\n%s", got)
