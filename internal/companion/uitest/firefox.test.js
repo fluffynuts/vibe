@@ -1990,3 +1990,21 @@ test("a balloon opens just under its own button: a row's (i), the help's, and th
     await near('#activity-day', '#activity-days-list', 'left')
   } finally { await page.close() }
 })
+
+test("the power menu's progress dialog never scrolls sideways itself, wide and narrow: only its log does, for a line too long to wrap", async () => {
+  for (const width of [1400, 400]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } })
+    try {
+      await page.goto(URL)
+      await page.evaluate(() => {
+        document.getElementById('power-log').textContent = 'vibe: its page:\nhttp://localhost:10000/#' + 'f'.repeat(120) + '\n'
+        document.getElementById('power-progress').showModal()
+      })
+      const sizes = await page.evaluate(() => {
+        const d = document.getElementById('power-progress')
+        return { scrollWidth: d.scrollWidth, clientWidth: d.clientWidth }
+      })
+      assert.ok(sizes.scrollWidth <= sizes.clientWidth, `at ${width}px wide, the dialog scrolls sideways: ${JSON.stringify(sizes)}`)
+    } finally { await page.close() }
+  }
+})
