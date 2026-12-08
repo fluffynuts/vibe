@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"vibe/internal/companion"
@@ -39,6 +40,8 @@ type powerDesk struct {
 	now func() time.Time
 	// own is the sandbox the page asking is for, "" for a page for none.
 	own string
+	// waiting counts the actions whose end is still to be noted, for a test to wait on before its folders go.
+	waiting sync.WaitGroup
 }
 
 func (d *powerDesk) clock() time.Time {
@@ -226,7 +229,9 @@ func (d *powerDesk) Do(name, action string) error {
 	}
 	// It carries on without this vibe, which it may be ending. Waited for here while this vibe lives, so it isn't left a
 	// zombie, and so its end is noted at once even if it never took its lock (one stood in for in a test, say).
+	d.waiting.Add(1)
 	go func() {
+		defer d.waiting.Done()
 		cmd.Wait()
 		fscopy.WriteWhole(lock, []byte("ended\n"))
 	}()

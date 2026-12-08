@@ -25,7 +25,10 @@ func powerStandIns(t *testing.T, claims []running.Claim, answering, known bool) 
 	old := agentAnswering
 	t.Cleanup(func() { agentAnswering = old })
 	agentAnswering = func(string, string) (bool, bool) { return answering, known }
-	return &powerDesk{lay: lay, claims: func(string, string) []running.Claim { return claims }, outOfDate: func(state.Instance) string { return "" }}, lay, rec.inst.Target
+	d := &powerDesk{lay: lay, claims: func(string, string) []running.Claim { return claims }, outOfDate: func(state.Instance) string { return "" }}
+	// An action's end is noted in the test's folder after Do returns: waited for before the folder is taken away (registered after it, so run before).
+	t.Cleanup(d.waiting.Wait)
+	return d, lay, rec.inst.Target
 }
 
 func TestAnIdleHeadlessVibeCanBeStoppedOrRestartedUnasked(t *testing.T) {
