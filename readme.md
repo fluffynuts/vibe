@@ -101,7 +101,8 @@ always gets the newest. To install by hand, unzip it anywhere and run `vibe --in
 folder it makes. The binary reads its bundle from beside itself, so keep the folder together.
 A development build (one made from source, its version with no build number, such as a zip made for testing) asks before it
 replaces a release in `~/.local/bin`, as the release would be gone (`vibe --upgrade` brings one back); with no terminal to ask
-on, it leaves the release. It replaces another development build without asking.
+on, it leaves the release; with `-f` (`vibe --install -f`), it replaces it without asking. It replaces another development
+build without asking.
 macOS may block the unsigned binary the first time: `xattr -dr com.apple.quarantine <folder>`.
 
 ### Upgrading

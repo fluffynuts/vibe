@@ -173,7 +173,8 @@ const usage = `vibe — open (creating if needed) a sandbox for a project folder
                              a newer release, it upgrades: new files are
                              copied, files you never edited are updated, and
                              ones changed on both sides are merged or asked
-                             about
+                             about. A development build asks before replacing
+                             an installed release; with -f it replaces it
   vibe -i -u/--update-strategy S
                              settle files changed on both sides without
                              asking: keep, update, merge,keep or merge,update

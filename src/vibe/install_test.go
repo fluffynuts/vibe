@@ -390,7 +390,7 @@ func TestADevelopmentBuildLeavesAnInstalledVibeAlone(t *testing.T) {
 	dest := installedBinaryOf(t, "the release\n")
 
 	var err error
-	notes := strings.Join(notesOf(func() { err = installBinary() }), "\n")
+	notes := strings.Join(notesOf(func() { err = installBinary(false) }), "\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,7 +406,7 @@ func TestAReleaseBuildReplacesAnInstalledVibe(t *testing.T) {
 	asBuild(t, "50")
 	dest := installedBinaryOf(t, "an older release\n")
 
-	if err := installBinary(); err != nil {
+	if err := installBinary(false); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(dest); string(data) == "an older release\n" {
@@ -454,7 +454,7 @@ func TestADevelopmentBuildReplacesAnInstalledDevelopmentBuild(t *testing.T) {
 	dest := installedBinaryOf(t, "an older development build\n")
 
 	var err error
-	notes := strings.Join(notesOf(func() { err = installBinary() }), "\n")
+	notes := strings.Join(notesOf(func() { err = installBinary(false) }), "\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,7 +470,7 @@ func TestADevelopmentBuildLeavesAnInstalledReleaseAloneWhateverItSaysAfterTheNum
 	asBuild(t, "")
 	installedSays(t, "vibe 0.1.57 (a1b2c3d4e5f6, built 2026-10-30T15:00:00Z)")
 	dest := installedBinaryOf(t, "the release\n")
-	if err := installBinary(); err != nil {
+	if err := installBinary(false); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(dest); string(data) != "the release\n" {
@@ -545,7 +545,7 @@ func TestWhatInstallBinaryDoesWithWhatIsInstalled(t *testing.T) {
 		if err := os.Chmod(dest, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := installBinary(); err != nil {
+		if err := installBinary(false); err != nil {
 			t.Fatal(err)
 		}
 		data, _ := os.ReadFile(dest)
@@ -572,7 +572,7 @@ func TestADevelopmentBuildReplacesAnInstalledReleaseWhenTheUserSaysSo(t *testing
 	installedSays(t, "vibe 0.1.271")
 	asked := answersReplacingRelease(t, true)
 	dest := installedBinaryOf(t, "the release\n")
-	if err := installBinary(); err != nil {
+	if err := installBinary(false); err != nil {
 		t.Fatal(err)
 	}
 	if *asked != 1 {
@@ -588,10 +588,28 @@ func TestADevelopmentBuildLeavesAnInstalledReleaseWhenTheUserSaysNot(t *testing.
 	installedSays(t, "vibe 0.1.271")
 	asked := answersReplacingRelease(t, false)
 	dest := installedBinaryOf(t, "the release\n")
-	if err := installBinary(); err != nil {
+	if err := installBinary(false); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(dest); *asked != 1 || string(data) != "the release\n" {
 		t.Errorf("asked %d times; the release was replaced: %v", *asked, string(data) != "the release\n")
+	}
+}
+
+// With -f nothing is asked: a development build replaces an installed release, as the user said to by -f, rather than a
+// scripted install stopping at "[y/N]" on a terminal (review #204).
+func TestADevelopmentBuildReplacesAnInstalledReleaseWithoutAskingUnderForce(t *testing.T) {
+	asBuild(t, "")
+	installedSays(t, "vibe 0.1.271")
+	asked := answersReplacingRelease(t, false)
+	dest := installedBinaryOf(t, "the release\n")
+	if err := installBinary(true); err != nil {
+		t.Fatal(err)
+	}
+	if *asked != 0 {
+		t.Errorf("asked %d times under -f", *asked)
+	}
+	if data, _ := os.ReadFile(dest); string(data) == "the release\n" {
+		t.Error("the release was left under -f")
 	}
 }

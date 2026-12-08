@@ -95,7 +95,7 @@ func doInstall(lay layout.Layout, force bool, strategyValue string) error {
 		note("  WARNING: couldn't check the memory setting in %s: %s", pathresolve.Tilde(lay.HomePath("settings.yaml")), err)
 	}
 
-	binErr := installBinary()
+	binErr := installBinary(force)
 
 	if len(res.UpdatedCopies) > 0 {
 		note("")
@@ -223,7 +223,8 @@ func offerSbxInstall(force bool) error {
 // shell with no explanation why. An existing one is replaced without
 // asking, by a release: installing or upgrading vibe is what --install is
 // for. A development build leaves an existing one alone.
-func installBinary() error {
+// With force (-f), a development build replaces an installed release without asking.
+func installBinary(force bool) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("locating vibe executable: %w", err)
@@ -257,7 +258,7 @@ func installBinary() error {
 	// An installed development build has nothing to lose, though: leaving it is how an unpacked newer build went on running
 	// as the old one.
 	if replacing && vibe.Build == "" {
-		if installed := installedVersion(dest); !isDevelopmentVersion(installed) && !confirmReplaceRelease(installed, dest) {
+		if installed := installedVersion(dest); !isDevelopmentVersion(installed) && !force && !confirmReplaceRelease(installed, dest) {
 			note("  this is a development build (%s): leaving the vibe at %s as it is", vibe.String(), dest)
 			note("  to run this build from your PATH, copy %s there yourself", exe)
 			return warnIfNotOnPath(binDir, "vibe")
