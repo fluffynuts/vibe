@@ -68,7 +68,7 @@ func ParseAgents(help string) []string {
 // and stderr together, killing sbx if ctx is cancelled.
 func captureOutContext(ctx context.Context, args ...string) (string, error) {
 	var said string
-	err := againAfterSignIn(func() (string, error) {
+	err := againAfterSignIn(ctx, func(ctx context.Context) (string, error) {
 		var err error
 		said, err = captureOnce(ctx, args...)
 		return said, err
@@ -89,7 +89,7 @@ func captureOnce(ctx context.Context, args ...string) (string, error) {
 // captureSplitContext is captureOutContext, keeping what sbx prints on
 // stderr apart from stdout, for output that's read as data.
 func captureSplitContext(ctx context.Context, args ...string) (stdout, stderr string, err error) {
-	err = againAfterSignIn(func() (string, error) {
+	err = againAfterSignIn(ctx, func(ctx context.Context) (string, error) {
 		var err error
 		stdout, stderr, err = split(cancellable(ctx, args...))
 		return stderr, err
@@ -177,7 +177,7 @@ func runInherit(args ...string) (int, error) {
 // say) once sbx has gone.
 func runInheritUntil(stop <-chan struct{}, args ...string) (int, error) {
 	var code int
-	err := againAfterSignIn(func() (string, error) {
+	err := againAfterSignIn(context.Background(), func(context.Context) (string, error) {
 		var seen tail
 		var err error
 		code, err = runInheritOnce(stop, &seen, args...)
@@ -440,7 +440,7 @@ func Create(ctx context.Context, opts CreateOpts) error {
 		// Not returned from until the ticker is stopped: nothing is said after the create ends.
 		defer func() { close(done); <-stopped }()
 	}
-	return againAfterSignIn(func() (string, error) {
+	return againAfterSignIn(ctx, func(ctx context.Context) (string, error) {
 		cmd := cancellable(ctx, args...)
 		if !opts.NoInput {
 			cmd.Stdin = os.Stdin
@@ -654,7 +654,7 @@ func Remove(ctx context.Context, name string, force bool, out io.Writer) error {
 		args = append(args, "-f")
 	}
 	args = append(args, name)
-	return againAfterSignIn(func() (string, error) {
+	return againAfterSignIn(ctx, func(ctx context.Context) (string, error) {
 		cmd := cancellable(ctx, args...)
 		var seen tail
 		outputSeen(cmd, out, &seen)
@@ -682,7 +682,7 @@ func ExecStdout(ctx context.Context, name string, args ...string) (string, error
 // stdin, returning its stdout alone; ctx ending kills it.
 func ExecInputStdout(ctx context.Context, name, input string, args ...string) (string, error) {
 	var stdout, stderr string
-	err := againAfterSignIn(func() (string, error) {
+	err := againAfterSignIn(ctx, func(ctx context.Context) (string, error) {
 		cmd := cancellable(ctx, append([]string{"exec", "-i", name, "--"}, args...)...)
 		cmd.Stdin = strings.NewReader(input)
 		var err error

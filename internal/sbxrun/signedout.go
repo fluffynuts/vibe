@@ -1,12 +1,15 @@
 package sbxrun
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // signIn, when set (SetSignIn), has the user sign sbx in to Docker, on the terminal, and says whether it was done. vibe sets it
@@ -77,16 +80,34 @@ func sbxSignedOut(said string) bool {
 		(strings.Contains(lower, "failed to refresh token") && strings.Contains(lower, "token is expired"))
 }
 
-// againAfterSignIn runs attempt, which runs one sbx command and gives what it printed. When that says sbx isn't signed in to
-// Docker, the sign-in is offered (OfferSignIn) and, once made, attempt is run once more: try, fail, mend, try again, once. A
-// second failure says that the sign-in was made, so that nobody goes round again. The second run has what is left of the
-// first's context: one with a short deadline can run out while the user signs in, which is said as its failure.
-func againAfterSignIn(attempt func() (said string, err error)) error {
-	said, err := attempt()
+// againAfterSignIn runs attempt with ctx: one sbx command, giving what it printed. When that says sbx isn't signed in to Docker,
+// the sign-in is offered (OfferSignIn) and, once made, attempt is run once more: try, fail, mend, try again, once. A second
+// failure says that the sign-in was made, so that nobody goes round again. The second run is given as long as the first had
+// (ctx's deadline is how long sbx may take, not how long a person takes to sign in), and is still ended when ctx is
+// cancelled; a ctx cancelled during the sign-in isn't run again, and says so.
+func againAfterSignIn(ctx context.Context, attempt func(ctx context.Context) (said string, err error)) error {
+	deadline, timed := ctx.Deadline()
+	allowance := time.Until(deadline)
+	said, err := attempt(ctx)
 	if err == nil || !sbxSignedOut(said) || !OfferSignIn() {
 		return err
 	}
-	if _, err = attempt(); err != nil {
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return errors.New("sbx is signed in to Docker now, but this was cancelled during the sign-in, so it wasn't run again: run it again")
+	}
+	again := ctx
+	if timed {
+		var cancel context.CancelFunc
+		again, cancel = context.WithTimeout(context.WithoutCancel(ctx), allowance)
+		defer cancel()
+		// Still ended by the caller's cancelling, as the first run was; not by the deadline the sign-in used up.
+		defer context.AfterFunc(ctx, func() {
+			if errors.Is(ctx.Err(), context.Canceled) {
+				cancel()
+			}
+		})()
+	}
+	if _, err = attempt(again); err != nil {
 		return fmt.Errorf("sbx was signed in to Docker and the command run again, but it failed again: %w", err)
 	}
 	return nil

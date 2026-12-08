@@ -1,6 +1,7 @@
 package sbxrun
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -193,5 +194,42 @@ func TestAnOfferAnsweredYesIsGivenToThoseWhoAskAfter(t *testing.T) {
 	}
 	if asked != 1 {
 		t.Errorf("asked %d times", asked)
+	}
+}
+
+// A command with a short deadline (how long sbx may take) whose sign-in outlasts it is run again with as long as it had at
+// first, not with the deadline the sign-in used up: signed in, the user gets the answer, not "context deadline exceeded"
+// (review #200).
+func TestACommandWhoseSignInOutlastsItsDeadlineIsGivenItsTimeAgain(t *testing.T) {
+	signIn, _, calls := signedOutSbx(t, true)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	withSignInOffered(t, func() bool {
+		<-ctx.Done() // the user takes longer than the command was given
+		return signIn()
+	})
+	if _, err := captureOutContext(ctx, "ls"); err != nil {
+		t.Fatalf("got %v, want the command run again, with its time again", err)
+	}
+	if calls() != 2 {
+		t.Errorf("sbx run %d times", calls())
+	}
+}
+
+// A command whose caller gave up (cancelled, not timed out) during the sign-in isn't run again: it says sbx is signed in now,
+// and that it wasn't run.
+func TestACommandCancelledDuringTheSignInIsNotRunAgainAndSaysSo(t *testing.T) {
+	signIn, _, calls := signedOutSbx(t, true)
+	ctx, cancel := context.WithCancel(context.Background())
+	withSignInOffered(t, func() bool {
+		cancel()
+		return signIn()
+	})
+	_, err := captureOutContext(ctx, "ls")
+	if err == nil || !strings.Contains(err.Error(), "signed in") || !strings.Contains(err.Error(), "wasn't run again") {
+		t.Fatalf("got %v", err)
+	}
+	if calls() != 1 {
+		t.Errorf("sbx run %d times", calls())
 	}
 }
