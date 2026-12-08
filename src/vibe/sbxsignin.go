@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
+	"vibe/internal/pathresolve"
+	"vibe/internal/running"
 	"vibe/internal/sbxrun"
 	"vibe/internal/signin"
 )
@@ -24,6 +27,8 @@ type sbxSignInSteps struct {
 	explain func(line string)
 	// clock says what is wrong with this machine's clock, or "" when it is right or can't be checked.
 	clock func() string
+	// running names the vibe sessions on this machine, which signing sbx out (stopping every sandbox) would end.
+	running func() []string
 }
 
 // realSbxSignInSteps are the terminal's, and sbx's, answers to the sign-in offer.
@@ -36,6 +41,7 @@ func realSbxSignInSteps() sbxSignInSteps {
 		say:     func(line string) { note("%s", line) },
 		explain: func(line string) { noteAs(line, paint(colorQuestion, line)) },
 		clock:   clockWarning,
+		running: func() []string { return vibeSessions(running.Anywhere(vibeHomeDir())) },
 	}
 }
 
@@ -69,8 +75,23 @@ func offerSbxSignIn(ctx context.Context, s sbxSignInSteps) bool {
 			return false
 		}
 		// sbx can't sign in over an expired sign-in it still holds, and says nothing of the way out (docker/sbx-releases
-		// issue #958): signing out first clears it.
-		s.explain("  sbx still holds an expired sign-in, which it can't sign in over (docker/sbx-releases issue #958): signing out first, which stops any sandboxes running, then signing in again")
+		// issue #958): signing out first clears it. That stops every running sandbox, so it is asked first, saying what it ends.
+		s.explain("  sbx still holds an expired sign-in, which it can't sign in over (docker/sbx-releases issue #958): signing out first clears it, though that stops every running sandbox")
+		sessions := s.running()
+		question := "Sign sbx out, which stops every running sandbox, then sign in again?"
+		def := 0
+		if len(sessions) > 0 {
+			question = "Sign sbx out, which stops every running sandbox and ends " + strings.Join(sessions, ", ") + ", then sign in again?"
+			def = 1
+		}
+		idx, ok := s.choose(question, []string{
+			"yes: sign out, then in again",
+			"no: leave it as it is for now",
+		}, def)
+		if !ok || idx != 0 {
+			s.say("  left as it is: when it suits you, run 'sbx logout' (it stops your sandboxes), then 'sbx login'")
+			return false
+		}
 		if err = s.logout(); err == nil {
 			err = s.login()
 		}
@@ -87,4 +108,21 @@ func offerSbxSignIn(ctx context.Context, s sbxSignInSteps) bool {
 	}
 	s.say("  WARNING: sbx login finished, but sbx still isn't signed in. Run it again by hand: sbx login")
 	return false
+}
+
+// vibeSessions names the vibe sessions among claims (not a hold for a piece of work), by folder and PID, for a question about
+// stopping every sandbox.
+func vibeSessions(claims []running.FolderClaim) []string {
+	var named []string
+	for _, c := range claims {
+		if c.Work != "" {
+			continue
+		}
+		how := ""
+		if c.Headless {
+			how = ", headless"
+		}
+		named = append(named, fmt.Sprintf("vibe in %s%s (PID %d)", pathresolve.Tilde(c.Folder), how, c.PID))
+	}
+	return named
 }

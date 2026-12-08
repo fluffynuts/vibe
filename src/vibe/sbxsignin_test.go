@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"vibe/internal/running"
 	"vibe/internal/sbxrun"
 )
 
@@ -25,12 +26,20 @@ type fakeSbxSignIn struct {
 	explained []string
 	// clockOff is what the clock check says ("" for a clock that's right).
 	clockOff string
+	// picks, when set, answers each question in turn (pick after them); running is the vibe sessions a sign-out would end.
+	picks    []int
+	running  []string
+	defaults []int
 }
 
 func (f *fakeSbxSignIn) run() bool {
 	return offerSbxSignIn(context.Background(), sbxSignInSteps{
 		choose: func(question string, labels []string, def int) (int, bool) {
 			f.asked = append(f.asked, question+"\n"+strings.Join(labels, "\n"))
+			f.defaults = append(f.defaults, def)
+			if n := len(f.asked); n <= len(f.picks) {
+				return f.picks[n-1], f.picked
+			}
 			return f.pick, f.picked
 		},
 		login: func() error {
@@ -50,6 +59,7 @@ func (f *fakeSbxSignIn) run() bool {
 		say:     func(line string) { f.messages = append(f.messages, line) },
 		explain: func(line string) { f.explained = append(f.explained, line) },
 		clock:   func() string { return f.clockOff },
+		running: func() []string { return f.running },
 	})
 }
 
@@ -135,5 +145,54 @@ func TestAnExpiredTokenWithTheClockOffNamesTheClockAndSignsNothingOut(t *testing
 	}
 	if why := strings.Join(f.explained, "\n"); !strings.Contains(why, "clock") {
 		t.Errorf("the clock isn't named so as to stand out: explained %q, said %q", why, f.said())
+	}
+}
+
+// Signing sbx out over a stale sign-in stops every running sandbox: it is asked first, its own question, naming the vibe
+// sessions it would end (review #201); answered no, nothing is signed out, and how to do it later is said.
+func TestSigningOutOverAStaleSignInIsAskedFirstNamingWhatItEnds(t *testing.T) {
+	stale := fmt.Errorf("sbx login ended with exit code 1: %w", sbxrun.ErrStaleSignIn)
+	f := &fakeSbxSignIn{after: "[]", picked: true, picks: []int{0, 1}, loginErrs: []error{stale},
+		running: []string{"vibe in /work/a (PID 41)", "vibe in /work/b, headless (PID 42)"}}
+	if f.run() || f.logouts != 0 || f.logins != 1 {
+		t.Fatalf("logouts %d, logins %d: want no sign-out when told no", f.logouts, f.logins)
+	}
+	if len(f.asked) != 2 || !strings.Contains(f.asked[1], "stops every running sandbox") {
+		t.Fatalf("asked %q: want a question of its own before signing out", f.asked)
+	}
+	for _, want := range []string{"/work/a", "/work/b"} {
+		if !strings.Contains(f.said()+strings.Join(f.explained, "\n")+f.asked[1], want) {
+			t.Errorf("%s isn't named as what signing out would end", want)
+		}
+	}
+	if f.defaults[1] != 1 {
+		t.Errorf("with sessions running, the question's default is %d: want no", f.defaults[1])
+	}
+	if !strings.Contains(f.said(), "sbx logout") || !strings.Contains(f.said(), "sbx login") {
+		t.Errorf("doesn't say how to do it later: %q", f.said())
+	}
+}
+
+// With nothing running, the question's default is yes: signing out ends nothing.
+func TestSigningOutOverAStaleSignInWithNothingRunningDefaultsToYes(t *testing.T) {
+	stale := fmt.Errorf("sbx login ended with exit code 1: %w", sbxrun.ErrStaleSignIn)
+	f := &fakeSbxSignIn{after: "[]", picked: true, pick: 0, loginErrs: []error{stale, nil}}
+	if !f.run() || f.logouts != 1 || f.logins != 2 {
+		t.Fatalf("logouts %d, logins %d", f.logouts, f.logins)
+	}
+	if len(f.defaults) != 2 || f.defaults[1] != 0 {
+		t.Errorf("defaults %v: want yes for the sign-out with nothing running", f.defaults)
+	}
+}
+
+// The sessions a sign-out would end are the vibes in their folders, headless or not; a hold for a piece of work isn't one.
+func TestTheSessionsASignOutWouldEndAreNamedByFolder(t *testing.T) {
+	got := vibeSessions([]running.FolderClaim{
+		{Folder: "/work/a", Claim: running.Claim{PID: 41}},
+		{Folder: "/work/b", Claim: running.Claim{PID: 42, Headless: true}},
+		{Folder: "/work/c", Claim: running.Claim{PID: 43, Work: "rebuilding sandbox 'c'"}},
+	})
+	if len(got) != 2 || got[0] != "vibe in /work/a (PID 41)" || got[1] != "vibe in /work/b, headless (PID 42)" {
+		t.Errorf("got %q", got)
 	}
 }
