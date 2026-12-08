@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -315,5 +316,38 @@ func TestACheckThatFailsOtherwiseIsNotRunAgain(t *testing.T) {
 	runTrial(context.Background(), lightThenFull(run))
 	if ran != 1 {
 		t.Errorf("ran %d times", ran)
+	}
+}
+
+// A check asked for while one runs (Check now beside the start-up's) joins it and is given its answer, rather than running a
+// second at its cost in tokens (review #197).
+func TestACheckAskedForWhileOneRunsJoinsIt(t *testing.T) {
+	t.Cleanup(func() { trials.forget("box") })
+	release := make(chan struct{})
+	started := make(chan struct{}, 2)
+	runs := 0
+	var mu sync.Mutex
+	run := func(ctx context.Context, onLine func([]byte)) error {
+		mu.Lock()
+		runs++
+		mu.Unlock()
+		started <- struct{}{}
+		<-release
+		onLine([]byte(`{"type":"result","subtype":"success","is_error":false}`))
+		return nil
+	}
+	got := make(chan signin.Trial, 2)
+	go func() { got <- tryWith(context.Background(), "box", run) }()
+	<-started
+	go func() { got <- tryWith(context.Background(), "box", run) }()
+	waitFor(t, func() bool { return trialsJoining("box") == 1 })
+	close(release)
+	for i := 0; i < 2; i++ {
+		if t2 := <-got; t2.State != signin.TrialWorks {
+			t.Errorf("check %d: %+v", i, t2)
+		}
+	}
+	if runs != 1 {
+		t.Errorf("%d checks run for two asked at once", runs)
 	}
 }

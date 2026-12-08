@@ -53,11 +53,56 @@ func lightThenFull(run func(ctx context.Context, script string, onLine func([]by
 
 // tryWith is trySignIn running the trial with run: recorded as checking while it runs (the card says so, rather than what
 // claude auth status said), then as what it found.
+// A check asked for while one runs for the same sandbox (Check now beside the start-up's) joins it and is given its answer,
+// rather than running a second at its cost in tokens.
 func tryWith(ctx context.Context, name string, run func(ctx context.Context, onLine func([]byte)) error) signin.Trial {
+	checksUnderWay.mu.Lock()
+	if under, ok := checksUnderWay.byName[name]; ok {
+		under.joining++
+		checksUnderWay.mu.Unlock()
+		<-under.done
+		checksUnderWay.mu.Lock()
+		under.joining--
+		checksUnderWay.mu.Unlock()
+		return under.answer
+	}
+	under := &checkUnderWay{done: make(chan struct{})}
+	if checksUnderWay.byName == nil {
+		checksUnderWay.byName = map[string]*checkUnderWay{}
+	}
+	checksUnderWay.byName[name] = under
+	checksUnderWay.mu.Unlock()
 	trials.record(name, signin.Trial{State: signin.TrialChecking})
-	t := runTrial(ctx, run)
-	trials.record(name, t)
-	return t
+	under.answer = runTrial(ctx, run)
+	trials.record(name, under.answer)
+	checksUnderWay.mu.Lock()
+	delete(checksUnderWay.byName, name)
+	checksUnderWay.mu.Unlock()
+	close(under.done)
+	return under.answer
+}
+
+// checkUnderWay is a check of a sandbox's agent running: done is closed once answer is set; joining counts those waiting on it.
+type checkUnderWay struct {
+	done    chan struct{}
+	answer  signin.Trial
+	joining int
+}
+
+// checksUnderWay is the checks running, by sandbox.
+var checksUnderWay struct {
+	mu     sync.Mutex
+	byName map[string]*checkUnderWay
+}
+
+// trialsJoining is how many wait on the check under way for sandbox name: for tests.
+func trialsJoining(name string) int {
+	checksUnderWay.mu.Lock()
+	defer checksUnderWay.mu.Unlock()
+	if under, ok := checksUnderWay.byName[name]; ok {
+		return under.joining
+	}
+	return 0
 }
 
 // runTrial runs a trial with run, ending it as soon as its output tells the outcome (Claude retries a refused key for minutes),

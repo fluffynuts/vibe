@@ -4180,7 +4180,7 @@
       signInProblem('')
       if (state.signinTrial) {
         const trial = await api('/api/signin/trial')
-        if (trial.ok) { signInShown.trialAtStart = trial.body.atStart !== false; state.agentTrial = trial.body.last || state.agentTrial }
+        if (trial.ok) { signInShown.trialAtStart = trial.body.atStart !== false; if (trial.body.last) noteTrial(trial.body.last) }
       }
       signInShown.agent = res.body.agent || 'the agent'
       signInShown.parts = res.body
@@ -4213,6 +4213,13 @@
 
   function showCheckNow() { $('signin-check').disabled = checkNowOff() }
 
+  // noteTrial keeps a check's answer the page has itself, as the one its card shows: the state poll, finding the same answer,
+  // doesn't take it for a new one and read the card again (each read is several sbx calls).
+  function noteTrial(trial) {
+    state.agentTrial = trial
+    signInShown.trialSays = JSON.stringify(trial)
+  }
+
   async function checkSignInNow() {
     if (state.signinTrial) {
       $('signin-check').disabled = true
@@ -4222,7 +4229,7 @@
       let problem = ''
       try {
         const res = await api('/api/signin/trial', { method: 'POST', body: '{}', timeout: 120000 })
-        if (res.ok) state.agentTrial = res.body
+        if (res.ok) noteTrial(res.body)
         else problem = "Couldn't try the agent: " + (res.body.error || 'HTTP ' + res.status)
       } catch (e) {
         problem = "Couldn't try the agent: " + (e && e.message ? e.message : 'the host did not answer')

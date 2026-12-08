@@ -245,6 +245,8 @@ type Server struct {
 	clock func() time.Time
 	// namesSeen is what files named without their folder were found to be (see foundByName).
 	namesSeen namesSeen
+	// signInRead shares one reading of the sign-in among the reads made while it runs (see signInState).
+	signInRead sharedCall[signin.Status]
 	// clipboardUpEvery is how often clearing the clipboard asks its page again while the page is still starting.
 	clipboardUpEvery time.Duration
 	// branchLookup reads the branch the review's folder is on (a variable for tests), and branchSeen is the last answer and when it

@@ -487,3 +487,35 @@ test('Check now is on when nothing is under way', async () => {
     assert.equal(p.$('signin-check').disabled, false)
   } finally { p.close() }
 })
+
+// The answer Check now brings is the page's already: the poll after it, finding the same answer in the state, doesn't read the
+// card again, each read being several sbx calls (review #197).
+test('Check now reads the card once, and the poll after it not again', async () => {
+  const host = { trial: { state: 'refused', detail: 'refused' } }
+  const p = await openPage({
+    routes: {
+      '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, conversation: true, admin: true, signin: true, signinStart: true,
+        signinTrial: true, agentTrial: host.trial, attention: {} }),
+      '/api/admin': { state: 'running', info: '' },
+      '/api/signin': () => ({ agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: SIGNED_IN }),
+      '/api/signin/job': { kind: '', lines: [] },
+      '/api/signin/trial': (call) => {
+        if (call.method === 'POST') host.trial = { state: 'works' }
+        return call.method === 'POST' ? host.trial : { atStart: true, last: host.trial }
+      },
+      '/api/conversation': { events: [], last: 0, running: false },
+      '/api/log': { entries: [] },
+    },
+    storage: { 'vibe-companion-tab': 'admin' },
+  })
+  try {
+    await p.settle()
+    const reads = () => p.calls.filter((c) => c.path === '/api/signin').length
+    const before = reads()
+    p.$('signin-check').click()
+    await p.settle()
+    await p.poll()
+    await p.settle()
+    assert.equal(reads() - before, 1, 'the card was read again for an answer the page already had')
+  } finally { p.close() }
+})
