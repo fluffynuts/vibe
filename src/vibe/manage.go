@@ -509,7 +509,9 @@ func sandboxActions(s inventorySandbox, own string) []string {
 		}
 		return []string{}
 	}
-	actions := []string{companion.ManageStart}
+	// Starting is vibe's, which starts the sandbox too: a sandbox started alone has no page, and sbx stops it again about a
+	// minute later with nothing attached.
+	var actions []string
 	if s.running {
 		actions = []string{companion.ManageStop}
 	}
@@ -580,7 +582,7 @@ func (m *companionManager) check(action companion.ManageAction) (inventory, *inv
 }
 
 var pastTense = map[string]string{
-	companion.ManageStart: "started", companion.ManageStop: "stopped", companion.ManageRebuild: "rebuilt",
+	companion.ManageStop: "stopped", companion.ManageRebuild: "rebuilt",
 	companion.ManageUpdate: "updated", companion.ManageRecompose: "re-composed",
 }
 
@@ -645,13 +647,6 @@ func (m *companionManager) do(ctx context.Context, kind string, p *inventoryProf
 	}
 	if s != nil {
 		switch kind {
-		case companion.ManageStart:
-			note("starting sandbox '%s'", s.inst.Name)
-			if !sbxrun.Start(ctx, s.inst.Name) {
-				return fmt.Errorf("sbx couldn't start sandbox '%s' — 'sbx ls' shows its state", s.inst.Name)
-			}
-			note("sandbox '%s' is running", s.inst.Name)
-			return nil
 		case companion.ManageStop:
 			// A vibe attached to it ends first, saving its agent's
 			// memories, as 'vibe' asked to stop another does: a session

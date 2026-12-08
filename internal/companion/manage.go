@@ -29,7 +29,6 @@ type Manager interface {
 // What the Profiles tab can do to a row, besides deleting it. The row's
 // Actions say which it offers.
 const (
-	ManageStart     = "start"     // start a sandbox
 	ManageStop      = "stop"      // stop a sandbox, as 'vibe --stop' does
 	ManageRebuild   = "rebuild"   // rebuild a sandbox from its profile, leaving it running or stopped as it was
 	ManageUpdate    = "update"    // bring a sandbox, or a profile and its sandboxes, up to date
@@ -44,10 +43,10 @@ const (
 // longer than each should take.
 var (
 	manageWords = map[string]string{
-		ManageStart: "start", ManageStop: "stop", ManageRebuild: "rebuild", ManageUpdate: "update", ManageRecompose: "re-compose",
+		ManageStop: "stop", ManageRebuild: "rebuild", ManageUpdate: "update", ManageRecompose: "re-compose",
 	}
 	manageSlowAfter = map[string]time.Duration{
-		ManageStart: 3 * time.Minute, ManageStop: 3 * time.Minute, ManageRebuild: 15 * time.Minute,
+		ManageStop: 3 * time.Minute, ManageRebuild: 15 * time.Minute,
 		// Updating or re-composing a profile rebuilds each of its sandboxes.
 		ManageUpdate: 45 * time.Minute, ManageRecompose: 45 * time.Minute,
 	}

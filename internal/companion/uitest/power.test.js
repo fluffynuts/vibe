@@ -295,10 +295,11 @@ function profilesPage(actionsOf, routes = powerRoutes()) {
 
 const rowButton = (p, text) => [...p.window.document.querySelectorAll('#manage-list button')].find((b) => b.textContent === text)
 
+// Start is vibe's (the sandbox starts with it): a sandbox started without vibe has no page, and sbx stops it again a minute later.
 test('a sandbox row offers to start a vibe for it, asking first and naming the sandbox and its folder', async () => {
   const p = await profilesPage(['startvibe'])
   try {
-    await p.click(rowButton(p, 'Start vibe…'))
+    await p.click(rowButton(p, 'Start…'))
     await p.settle()
     assert.equal(p.$('confirm').open, true)
     const asked = p.$('confirm-title').textContent + ' ' + p.$('confirm-text').textContent
@@ -307,6 +308,7 @@ test('a sandbox row offers to start a vibe for it, asking first and naming the s
     await p.confirm(true)
     assert.deepEqual(p.posted('/api/power'), [{ sandbox: 'other', action: 'start', confirmed: true, warns: [] }])
     assert.equal(p.$('power-progress').open, true)
+    assert.equal(rowButton(p, 'Start vibe…'), undefined, 'a second start, for vibe alone, is still offered')
   } finally { p.close() }
 })
 
@@ -328,7 +330,7 @@ test("another sandbox's action ends when what runs it has, and says to read what
   const routes = powerRoutes({ log: { text: 'starting vibe\n', next: 14, running: true } })
   const p = await profilesPage(['startvibe'], routes)
   try {
-    await p.click(rowButton(p, 'Start vibe…'))
+    await p.click(rowButton(p, 'Start…'))
     await p.settle()
     await p.confirm(true)
     await p.every('pollPower')
@@ -406,7 +408,7 @@ test("closing the progress of a stop, or of another sandbox's action, only close
   } finally { stop.close() }
   const other = await profilesPage(['startvibe'])
   try {
-    await other.click(rowButton(other, 'Start vibe…'))
+    await other.click(rowButton(other, 'Start…'))
     await other.settle()
     await other.confirm(true)
     assert.equal(other.$('power-close').textContent, 'Close')
@@ -627,7 +629,7 @@ test('a stop, or another sandbox\'s action, has Close to press, and it only clos
   } finally { stop.close() }
   const other = await profilesPage(['startvibe'])
   try {
-    await other.click(rowButton(other, 'Start vibe…'))
+    await other.click(rowButton(other, 'Start…'))
     await other.settle()
     await other.confirm(true)
     assert.deepEqual(shown(other), { close: true, reload: false })

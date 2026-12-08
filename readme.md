@@ -849,7 +849,8 @@ restarts, as for files). Colours follow the theme, and what is copied is the cod
   from sbx or whose folder is gone; **Delete selected…** lists exactly what will go, by name and path,
   and asks once. Selecting a profile deletes all of it, with its sandboxes. What can't be deleted says
   why: this page's own sandbox, a sandbox with a vibe attached, and profiles that ship with vibe. Each
-  row also has what can be done to it: a sandbox can be started, stopped (as `vibe --stop` does), rebuilt
+  row also has what can be done to it: a sandbox can be started with a vibe of its own (**Start…**, as from the power menu: sbx stops a
+  sandbox nothing is attached to within a minute, so starting one alone would do nothing lasting), stopped (as `vibe --stop` does), rebuilt
   (and left running or stopped as it was), or updated when it's out of date; a guided profile can be
   re-composed (its sandboxes rebuilt after) or, when it or a sandbox of its is out of date, updated as
   `--update-sandboxes` would. This page's own sandbox is the Admin tab's to work on, and one with a vibe

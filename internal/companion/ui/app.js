@@ -6542,7 +6542,6 @@
   // What each action is called on its button, and what it asks first (none:
   // it just runs). The terminal's way is given too, as every action's is.
   const MANAGE_ACTIONS = {
-    start: { label: 'Start' },
     stop: { label: 'Stop…', ask: (name, isProfile, row) => row.attached ? {
       title: 'Stop sandbox ' + name + ', and the vibe attached to it?',
       text: "The vibe working in it ends first, saving the agent's memories — and with it, its terminal session, or its page if it was started with --headless. Then the sandbox stops.",
@@ -6554,7 +6553,8 @@
       title: 'Rebuild sandbox ' + name + '?',
       text: "It's destroyed and made again from its profile, which takes a few minutes, and left running or stopped as it was. The agent's memories are kept; anything installed by hand, or kept outside its folder, goes.",
       command: 'vibe -r <its folder>' }) },
-    startvibe: { label: 'Start vibe…', power: 'start' },
+    // Starting is vibe's, the sandbox with it: a sandbox started alone has no page, and sbx stops it again a minute later.
+    startvibe: { label: 'Start…', power: 'start' },
     restartvibe: { label: 'Restart vibe…', power: 'restart' },
     update: { label: 'Update…', ask: (name, isProfile) => ({
       title: 'Bring ' + (isProfile ? 'profile ' + name + ' and its sandboxes' : 'sandbox ' + name) + ' up to date?',
