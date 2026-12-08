@@ -146,6 +146,35 @@ credits (overage) without it showing? A meter of the moment can't answer that; a
   `overageDisabledReason: "out_of_credits"`, `isUsingOverage: false`, five-hour 4%, seven-day 20%. Overage rejected for want of
   credits would mean limits there are hard limits, not carried by credits: worth reading on the work account's sandbox.
 
+## A chart of the record (asked 2026-12-08)
+
+The token meter opens an overlay, as the (i) balloons do, with **Day** and **Week** views (as the Activity tab's):
+
+- **What it plots is each window's fill over time**, not use per day: the five-hour window through a day (rising through a session,
+  falling as it resets), the seven-day window through a week. A line at 100%.
+- **Points only where there are readings** (turns, the start-up check, the scheduled check below): gaps are drawn as gaps, never
+  joined, as vibe doesn't know what happened in them.
+- **The answer the user is after, marked:** any moment a window wasn't "allowed", and any stretch with `isUsingOverage` true,
+  shaded "on credits". An empty chart reads "never limited, never on credits while vibe was looking".
+- **Use elsewhere shows indirectly:** a reading higher than the one before with no vibe turn between means use vibe didn't see
+  (claude.ai, a terminal's own claude); the tooltip can say so.
+- Drawn by the page itself (no charting library), in its light and dark themes; jsdom tests for the shapes and marks.
+
+## A reading on a schedule (opt-in; asked 2026-12-08)
+
+So the record has readings when nobody prompts, vibe can take one itself:
+
+- **One for all vibes:** the record's file under `~/.vibe` gets a lock and the time of the last reading from any source. Each
+  vibe looks now and then: a reading within the hour (a turn's, the start-up check's, another vibe's) means nothing to do;
+  otherwise it takes the lock, looks again, and runs the check. While work goes on, turns keep it fresh and it costs nothing.
+- **Only in a sandbox already running:** waking a stopped one for a reading costs far more than the reading; with none running,
+  it waits, and the chart shows the gap.
+- **The light sign-in check** (about 600 tokens on haiku, about $0.0001 a time, as the cache has lapsed after an hour): hourly
+  all day is about a third of a cent a day; on a subscription, a sliver of its five-hour window. **Off unless turned on**, the
+  setting saying that cost.
+- **Per account:** sandboxes may be signed in to different accounts (or use an API key, which has no windows); readings are kept
+  by the account `claude auth status` names, so one account's chart isn't mixed with another's.
+
 ## Questions
 
 1. Should the reading also be kept across vibe restarts (the last one, with its age), so the meters aren't empty until a turn?
@@ -153,6 +182,7 @@ credits (overage) without it showing? A meter of the moment can't answer that; a
    need sharing between vibes (a file under ~/.vibe, as the Activity tab's).
 3. A warning when a window passes some share (80%?), in the status balloon?
 4. The record of readings: kept how long, and shown where (the tooltip, the Activity tab, both)?
+5. The scheduled reading: every hour, or a choice of interval? Its setting per machine (user preferences), not per profile?
 
 # Tests (when built)
 
@@ -163,4 +193,7 @@ credits (overage) without it showing? A meter of the moment can't answer that; a
 - jsdom: the token meters, their reset times and the reading's age; none without a reading; a reading past its reset shown as
   unknown; the meters on the top line, and folding on a narrow window; "on credits" when `isUsingOverage` is true.
 - Go: readings kept in the record, shared by two vibes without losing one, pruned; peaks, times limited and times on credits
-  worked out from it.
+  worked out from it; readings kept per account.
+- Go: the scheduled reading taken by one vibe of two, only past the hour, only in a running sandbox, never when off; the clock
+  and the check stood in for.
+- jsdom: the chart's Day and Week views, gaps left as gaps, limited and on-credits marks.
