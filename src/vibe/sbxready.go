@@ -100,6 +100,27 @@ func ensureSbxReady() {
 // getSbxReady is ensureSbxReady, for a start; a variable so that tests can stand in for sbx's questions and see the start go on.
 var getSbxReady = ensureSbxReady
 
+// readyToCreate looks at sbx again just before a sandbox is created on the terminal: its sign-in may have lapsed during the
+// questions asked since the start looked (a long wait at one), and sbx create, drawing its progress on the terminal itself,
+// can't have its words read to catch that. A sign-in made earlier and lapsed since is offered again (sbxrun.OfferSignInAgain).
+// A variable for tests.
+var readyToCreate = func() {
+	if !sbxrun.Available() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	sbxReadySteps{
+		probe:       func(ctx context.Context) (string, error) { return probeWithin(ctx, "ls") },
+		policyProbe: func(ctx context.Context) (string, error) { return probeWithin(ctx, "policy", "ls") },
+		policy:      func(ctx context.Context) bool { return askNetworkPolicy(ctx, realNetworkPolicySteps()) },
+		signIn:      func(context.Context) bool { return sbxrun.OfferSignInAgain() },
+	}.run(ctx)
+}
+
+// canAskOnTerminal says whether there is a terminal to ask on; a variable for tests.
+var canAskOnTerminal = interactive
+
 // probeWithin is an sbx command, given sbxReadyWithin.
 func probeWithin(ctx context.Context, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, sbxReadyWithin)

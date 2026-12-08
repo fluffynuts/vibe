@@ -72,6 +72,18 @@ func OfferSignIn() bool {
 	return ok
 }
 
+// OfferSignInAgain is OfferSignIn where vibe looks at sbx on purpose, again (just before creating a sandbox, after questions
+// that may have taken long): a sign-in made earlier in this command, which has lapsed since, is offered again; one declined is
+// not asked again; one not yet offered is offered.
+func OfferSignInAgain() bool {
+	signInOffer.mu.Lock()
+	if signInOffer.answered && signInOffer.ok {
+		signInOffer.asking, signInOffer.answered, signInOffer.ok = nil, false, false
+	}
+	signInOffer.mu.Unlock()
+	return OfferSignIn()
+}
+
 // sbxSignedOut says whether what sbx printed says that it isn't signed in to Docker, or that the sign-in it holds has expired,
 // which only signing in mends. "Docker" is in it so that a sandbox program's own talk of signing in isn't taken for sbx's.
 func sbxSignedOut(said string) bool {

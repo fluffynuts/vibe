@@ -448,7 +448,13 @@ func Create(ctx context.Context, opts CreateOpts) error {
 			cmd.Stdin = os.Stdin
 		}
 		var seen tail
-		outputSeen(cmd, opts.Output, &seen)
+		if opts.Output == nil {
+			// On the terminal sbx draws its build's progress, which a pipe would change: its words go there unread, so a
+			// signed-out sbx isn't caught here. The start looks at sbx just before creating instead (vibe's readyToCreate).
+			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		} else {
+			outputSeen(cmd, opts.Output, &seen)
+		}
 		err := cmd.Run()
 		return seen.String(), err
 	})

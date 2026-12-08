@@ -295,6 +295,9 @@ func createSandbox(ctx context.Context, lay layout.Layout, name, target, profile
 	}
 
 	output := actionOutput()
+	if output == nil && sbxMayAsk && canAskOnTerminal() {
+		readyToCreate()
+	}
 	if err := sbxrun.Create(ctx, sbxrun.CreateOpts{
 		Name:    name,
 		KitDir:  kitDir,

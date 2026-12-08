@@ -244,3 +244,37 @@ func TestATerminalCommandFailingAgainAfterASignInGivesItsCodeAlone(t *testing.T)
 		t.Errorf("code %d, err %v: want the exit code alone", code, err)
 	}
 }
+
+// sbx create on the terminal is given the terminal itself as its stderr (its build progress is drawn there), so what it says
+// isn't read: a signed-out sbx is said in its own words, with no sign-in offered here; the start looks at sbx just before
+// creating instead (review #203).
+func TestACreateOnTheTerminalHasTheTerminalItselfAndOffersNoSignIn(t *testing.T) {
+	_, offered, _ := signedOutSbx(t, true)
+	withSignInOffered(t, func() bool { *offered++; return true })
+	if err := Create(t.Context(), CreateOpts{Name: "box", KitDir: t.TempDir(), Agent: "claude", Target: t.TempDir(), NoInput: true}); err == nil {
+		t.Fatal("created though sbx is signed out")
+	}
+	if *offered != 0 {
+		t.Errorf("offered a sign-in %d times from a create on the terminal, whose words aren't read", *offered)
+	}
+}
+
+// A sign-in made earlier in the command that has lapsed since (a long wait at a question) is offered again where vibe looks on
+// purpose, just before creating; one declined earlier isn't asked again (review #203).
+func TestASignInMadeEarlierIsOfferedAgainOnceItHasLapsed(t *testing.T) {
+	asked := 0
+	answer := true
+	withSignInOffered(t, func() bool { asked++; return answer })
+	if !OfferSignIn() || asked != 1 {
+		t.Fatalf("first offer: asked %d", asked)
+	}
+	if !OfferSignInAgain() || asked != 2 {
+		t.Errorf("a sign-in made earlier, lapsed since, wasn't offered again: asked %d", asked)
+	}
+	resetSignInOffer()
+	answer = false
+	OfferSignIn()
+	if OfferSignInAgain() || asked != 3 {
+		t.Errorf("a sign-in declined earlier was asked again: asked %d", asked)
+	}
+}
