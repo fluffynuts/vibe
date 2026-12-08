@@ -127,7 +127,24 @@ already receives it and ignores it (`internal/companion/conversation.go`, the `r
    reading, no token meters.
 3. **Claude Code's format, not a documented one.** Read loosely: a window, field or status it doesn't know is left out, never an
    error; `status` other than "allowed" (near or at the limit) colours the meter.
-4. **Overage** (`overageStatus`, `isUsingOverage`): said in the tooltip when on; no meter of its own.
+4. **Overage** (`overageStatus`, `isUsingOverage`): see "Watching for overage" below.
+
+## Watching for overage (asked 2026-12-08)
+
+The user has never seen a limit hit, and wants to know why: never near one, or limits passed and carried by the company's usage
+credits (overage) without it showing? A meter of the moment can't answer that; a record over time can.
+
+- **On credits, said plainly:** `isUsingOverage: true` turns the token meters amber with an "on credits" badge, its tooltip saying
+  that the subscription's window is used up and the company's credits are paying.
+- **A record of readings:** each reading kept (when, each window's utilisation and status, `overageStatus`, `isUsingOverage`), in
+  a file of its own under `~/.vibe` (shared by every vibe on the machine, as the Activity tab's log is; pruned, say to 60 days).
+  From it: each window's peak, the times a window wasn't "allowed", and the times overage was in use. Shown in the meters'
+  tooltip ("7-day peak 62%; never limited; never on credits since 3 Dec"), and perhaps as a row of the Activity tab's Week view.
+- **What a reading can't say:** it is of the moments vibe's agents worked; use elsewhere (claude.ai, a terminal's own claude)
+  isn't seen, so "never on credits" means never when vibe looked, and says so.
+- **Seen here, 2026-12-08** (this sandbox's sign-in, which may not be the user's work account): `overageStatus: "rejected"`,
+  `overageDisabledReason: "out_of_credits"`, `isUsingOverage: false`, five-hour 4%, seven-day 20%. Overage rejected for want of
+  credits would mean limits there are hard limits, not carried by credits: worth reading on the work account's sandbox.
 
 ## Questions
 
@@ -135,6 +152,7 @@ already receives it and ignores it (`internal/companion/conversation.go`, the `r
 2. One reading for all the user's sandboxes (it is one account) rather than per sandbox: the newest any vibe has seen? That would
    need sharing between vibes (a file under ~/.vibe, as the Activity tab's).
 3. A warning when a window passes some share (80%?), in the status balloon?
+4. The record of readings: kept how long, and shown where (the tooltip, the Activity tab, both)?
 
 # Tests (when built)
 
@@ -143,4 +161,6 @@ already receives it and ignores it (`internal/companion/conversation.go`, the `r
 - jsdom: the bar, its tooltip and its colours; the host warning.
 - Go: a `rate_limit_event` line kept as the latest reading (and one it can't read ignored); the page's state carrying it.
 - jsdom: the token meters, their reset times and the reading's age; none without a reading; a reading past its reset shown as
-  unknown; the meters on the top line, and folding on a narrow window.
+  unknown; the meters on the top line, and folding on a narrow window; "on credits" when `isUsingOverage` is true.
+- Go: readings kept in the record, shared by two vibes without losing one, pruned; peaks, times limited and times on credits
+  worked out from it.
