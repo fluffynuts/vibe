@@ -175,7 +175,7 @@ func signInTrialFor(name, agent, target string, kept profileChoice) *companion.S
 		AtStart:    kept.checkSignInAtStart,
 		SetAtStart: kept.setCheckSignInAtStart,
 		Busy: func() []string {
-			return append(terminalSessions(running.Claims(kept.lay.Home, target), os.Getpid()), openShells(running.Shells(kept.lay.Home, target))...)
+			return append(terminalSessions(running.AllClaims(kept.lay.Home, target), os.Getpid()), openShells(running.Shells(kept.lay.Home, target))...)
 		},
 		Refused: func() {
 			trials.record(name, signin.Trial{State: signin.TrialRefused, Detail: "Anthropic refused the agent's credentials (401) during a turn"})
@@ -225,28 +225,38 @@ func (p profileChoice) setCheckSignInAtStart(on bool) error {
 // trySignInAtStart tries the sandbox's agent with try, as a start does unless the profile says not, and says in vibe's log what
 // is wrong: a refused credential or a missing sign-in fails every prompt from the page, which would otherwise only show its
 // dots. One that works, or can't be told, says nothing here (the Sign-in card says it).
-//
-// The start-up runs again each time the sandbox is found stopped and started (sbx stops an idle one, and the page wakes it):
-// an agent whose last trial worked isn't tried again then, as a trial that answers costs tokens each time; one refused, or
-// not tried by this vibe yet, is (a refusal costs none, and trying again is how a mended key is found). A credential that
-// fails later is caught by the turn it fails (see the conversation's refused), and Check now tries it whenever asked.
 func trySignInAtStart(name string, kept profileChoice, try func(context.Context) signin.Trial) {
-	if pageChecksAfterRestart.Swap(false) {
+	t, tried := trySignInQuietlyAtStart(name, kept, try)
+	if !tried {
 		return
 	}
-	if on, err := kept.checkSignInAtStart(); err != nil || !on {
-		return
-	}
-	if last, ok := trials.of(name); ok && last.State == signin.TrialWorks {
-		return
-	}
-	switch t := try(context.Background()); t.State {
+	switch t.State {
 	case signin.TrialRefused:
 		noteWarning("WARNING: sandbox '%s''s agent can't answer: %s", name, t.Detail)
 		note("  if sbx holds an API key for it, set a working one (the page's Admin tab, Sign-in), or remove it with 'sbx secret rm anthropic -f' and sign in")
 	case signin.TrialSignedOut:
 		noteWarning("WARNING: sandbox '%s''s agent isn't signed in, so prompts from the page will fail: sign in from the page's Admin tab", name)
 	}
+}
+
+// trySignInQuietlyAtStart is trySignInAtStart saying nothing, for a terminal session, whose terminal is the agent's own: the
+// Sign-in card shows what it found, and the agent says it at the first prompt. tried is false when it wasn't tried.
+//
+// The start-up runs again each time the sandbox is found stopped and started (sbx stops an idle one, and the page wakes it):
+// an agent whose last trial worked isn't tried again then, as a trial that answers costs tokens each time; one refused, or
+// not tried by this vibe yet, is (a refusal costs none, and trying again is how a mended key is found). A credential that
+// fails later is caught by the turn it fails (see the conversation's refused), and Check now tries it whenever asked.
+func trySignInQuietlyAtStart(name string, kept profileChoice, try func(context.Context) signin.Trial) (t signin.Trial, tried bool) {
+	if pageChecksAfterRestart.Swap(false) {
+		return t, false
+	}
+	if on, err := kept.checkSignInAtStart(); err != nil || !on {
+		return t, false
+	}
+	if last, ok := trials.of(name); ok && last.State == signin.TrialWorks {
+		return t, false
+	}
+	return try(context.Background()), true
 }
 
 // pageChecksAfterRestart is set by a restart or rebuild for a sign-in (companion.AdminAction.ForSignIn): the page checks the

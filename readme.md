@@ -866,7 +866,7 @@ whatever the sandbox asked to reach, so it can be a pattern of the agent's makin
 The page needs `sbx` to be signed in (`sbx login`), the same as `sbx policy` does; until then it says so.
 
 The agent's sign-in is tried, not only read: `claude auth status` only says that a credential is set, so each time vibe
-starts the sandbox (headless, as for the page) it tries the agent with a tiny prompt (`Reply with OK`, on Haiku, kept out of
+starts the sandbox (headless, as for the page, or with a terminal session, where it says nothing on the terminal, which is the agent's) it tries the agent with a tiny prompt (`Reply with OK`, on Haiku, kept out of
 the conversation), and the Admin tab's **Sign-in** card says what it found. A key Anthropic refuses, or a sign-in that has
 lapsed, shows as **Refused** or **Signed out** there, in vibe's log, and on the Conversation tab, before you send anything.
 A sandbox found stopped and started again (sbx stops an idle one; the page wakes it) is tried again only if the last try
@@ -874,7 +874,7 @@ didn't work: a refused key costs nothing to try, and one that works would cost t
 `user-preferences.yaml`). **Check now** tries again, as does storing a new key, and signing in from the card. A sandbox
 keeps the credential it started with: signing in replaces sbx's (a key becomes your subscription), but a running sandbox goes
 on with the old one. So a credential still refused after a sign-in or a new key restarts the sandbox, then tries again; when
-that would stop something (work the agent left running, a terminal session, a shell opened with `vibe -c`) the card says what, with **Restart now**.
+that would stop something (work the agent left running, a terminal session, the page's own vibe's included, a shell opened with `vibe -c`) the card says what, with **Restart now**.
 A restart isn't always enough: sbx fixes how it hands a sandbox its credential when it makes the sandbox, and one made while sbx
 held an API key is handed that key for good (its `SBX_CRED_ANTHROPIC_MODE` is `apikey`), whatever you sign in with. A sign-in
 there rebuilds the sandbox instead (a minute or two; the agent's memories are kept), and a credential still refused after a

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -143,6 +144,41 @@ func TestATerminalVibesOwnSessionIsNamedAsWhatARestartWouldStop(t *testing.T) {
 	got := terminalSessions(claims, 13)
 	if len(got) != 2 || got[0] != "a terminal session (vibe, PID 11)" || got[1] != "this terminal's session (vibe, PID 13)" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// What the card says a restart would stop is read with this vibe's own session in it: read without (as running.Claims does), a
+// terminal vibe serving the page never named its own session, and the restart for a sign-in went ahead under its agent.
+func TestTheCardsListOfWhatARestartStopsHasTheTerminalVibeServingIt(t *testing.T) {
+	lay := layout.New(t.TempDir(), t.TempDir())
+	target := t.TempDir()
+	s, err := running.Register(lay.Home, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Release()
+	trial := signInTrialFor("box", "claude", target, profileChoice{lay: lay, profile: "p"})
+	want := fmt.Sprintf("this terminal's session (vibe, PID %d)", os.Getpid())
+	if got := trial.Busy(); len(got) != 1 || got[0] != want {
+		t.Fatalf("got %q, want [%q]", got, want)
+	}
+}
+
+// A terminal session's start tries the agent as a headless one's does, so its page's card doesn't go by the sign-in files
+// alone, but says nothing on the terminal, which is the agent's own.
+func TestATerminalStartTriesTheAgentWithoutSayingSo(t *testing.T) {
+	lay := layout.New(t.TempDir(), t.TempDir())
+	writeFile(t, lay.HomePath("profiles", "p", "config.yaml"), "name: p\n")
+	kept := profileChoice{lay: lay, profile: "p"}
+	tried := 0
+	said := notesOf(func() {
+		trySignInQuietlyAtStart("box", kept, func(context.Context) signin.Trial {
+			tried++
+			return signin.Trial{State: signin.TrialRefused, Detail: "Anthropic refused the agent's credentials (401)"}
+		})
+	})
+	if tried != 1 || len(said) != 0 {
+		t.Fatalf("tried %d, said %q", tried, said)
 	}
 }
 
