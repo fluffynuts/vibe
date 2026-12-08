@@ -4469,8 +4469,9 @@
       if (job.code) parts.push(el('p', {}, 'Code: ', el('code', { text: job.code })))
       if (job.kind === 'agent') {
         parts.push(el('div', { class: 'bar' },
-          el('input', { type: 'password', autocomplete: 'off', placeholder: 'the code it showed', 'aria-label': 'The code the sign-in showed', onkeydown: (ev) => { if (ev.key === 'Enter') sendSignInCode() } }),
-          el('button', { type: 'button', class: 'signin-send', text: 'Send code', onclick: sendSignInCode })))
+          el('input', { type: 'password', autocomplete: 'off', placeholder: 'the code it showed', 'aria-label': 'The code the sign-in showed', onkeydown: (ev) => { if (ev.key === 'Enter') sendSignInCode() },
+            oninput: (ev) => { ev.target.parentNode.querySelector('.signin-send').disabled = !ev.target.value.trim() } }),
+          el('button', { type: 'button', class: 'signin-send', text: 'Send code', disabled: true, onclick: sendSignInCode })))
       }
       parts.push(cancel)
     } else if (job.ok) {

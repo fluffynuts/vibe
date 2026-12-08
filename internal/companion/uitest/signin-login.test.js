@@ -112,6 +112,22 @@ test('nothing is sent for an empty field', async () => {
   } finally { p.close() }
 })
 
+// A button that does nothing when pressed looks broken: Send code is live only while there is a code to send.
+test('Send code is disabled until a code is typed, and again if it is cleared', async () => {
+  const p = await pageWith({ docker: IN, agent: OUT })
+  try {
+    await p.click(p.$('admin-signin').querySelector('button.signin-go'))
+    p.host.job = { kind: 'agent', running: true, lines: [], urlKnown: true, url: 'https://claude.ai/oauth/authorize?x=1' }
+    await p.every('pollSignInJob')
+    const send = () => panel(p).querySelector('button.signin-send')
+    assert.equal(send().disabled, true, 'Send code is live with no code')
+    await p.type(panel(p).querySelector('input'), 'the-code')
+    assert.equal(send().disabled, false, 'Send code is disabled with a code typed')
+    await p.type(panel(p).querySelector('input'), '   ')
+    assert.equal(send().disabled, true, 'Send code is live with only spaces typed')
+  } finally { p.close() }
+})
+
 test('when the sign-in succeeds the page says so and looks at the sign-ins again', async () => {
   const p = await pageWith({ docker: OUT, agent: IN })
   try {
