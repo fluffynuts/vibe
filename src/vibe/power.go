@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"vibe/internal/companion"
+	"vibe/internal/filelock"
 	"vibe/internal/fscopy"
 	"vibe/internal/layout"
 	"vibe/internal/pathresolve"
@@ -47,10 +48,12 @@ func (d *powerDesk) clock() time.Time {
 	return time.Now()
 }
 
-// powerActionLongest is longer than any action takes (a restart waits for a
-// sandbox to start, a few minutes at most): an action noted longer ago than
-// this is over, whatever now has its process number, as numbers are reused.
-const powerActionLongest = 30 * time.Minute
+// powerActionStartsWithin is how long an action asked for counts as running before its vibe has taken its lock (see
+// actionRunning): a vibe starts in a second or two, so one that hasn't taken it by then never will.
+const powerActionStartsWithin = 30 * time.Second
+
+// powerLockEnv names, for the vibe running a power action, the lock it holds while it runs (see holdPowerAction).
+const powerLockEnv = "VIBE_POWER_ACTION_LOCK"
 
 func (d *powerDesk) outOfDateWhy(inst state.Instance) string {
 	if d.outOfDate != nil {
@@ -85,8 +88,10 @@ func powerLogPath(vibeHome, name string) string {
 	return filepath.Join(vibeHome, "logs", name+".power.log")
 }
 
-func powerPidPath(vibeHome, name string) string {
-	return filepath.Join(vibeHome, "logs", name+".power.pid")
+// powerLockPath is the lock the vibe running the last action on sandbox name holds while it runs; it says, besides, whether
+// the action was asked for ("pending <unix time>"), taken ("running <pid>", for a person reading it), or is over ("ended").
+func powerLockPath(vibeHome, name string) string {
+	return filepath.Join(vibeHome, "logs", name+".power.lock")
 }
 
 func (d *powerDesk) Check(name string) companion.PowerCheck {
@@ -208,17 +213,23 @@ func (d *powerDesk) Do(name, action string) error {
 		cmd.Env = append(cmd.Env, companionNoOpenEnv+"=1")
 	}
 	cmd.Stdout, cmd.Stderr = logFile, logFile
+	// The vibe running the action holds its lock while it runs (holdPowerAction); until it has, the action is pending.
+	lock := powerLockPath(d.lay.Home, name)
+	if err := fscopy.WriteWhole(lock, []byte(fmt.Sprintf("pending %d\n", d.clock().Unix()))); err != nil {
+		return fmt.Errorf("couldn't note the action, so the page couldn't tell when it ends: %w", err)
+	}
+	cmd.Env = append(cmd.Env, powerLockEnv+"="+lock)
 	detach(cmd)
 	if err := cmd.Start(); err != nil {
+		fscopy.WriteWhole(lock, []byte("ended\n"))
 		return fmt.Errorf("couldn't run vibe %s: %w", args[0], err)
 	}
-	pid := cmd.Process.Pid
-	// It carries on without this vibe, which it may be ending. Waited for here
-	// while this vibe lives, so it isn't left a zombie that still looks to be running.
-	go cmd.Wait()
-	if err := fscopy.WriteWhole(powerPidPath(d.lay.Home, name), []byte(fmt.Sprintf("%d %d", pid, d.clock().Unix()))); err != nil {
-		note("couldn't note the PID of the action (%d): the page can't tell when it ends: %v", pid, err)
-	}
+	// It carries on without this vibe, which it may be ending. Waited for here while this vibe lives, so it isn't left a
+	// zombie, and so its end is noted at once even if it never took its lock (one stood in for in a test, say).
+	go func() {
+		cmd.Wait()
+		fscopy.WriteWhole(lock, []byte("ended\n"))
+	}()
 	return nil
 }
 
@@ -246,22 +257,58 @@ func (d *powerDesk) Log(name string, from int64) (string, int64, bool) {
 	return string(buf), size, d.actionRunning(name)
 }
 
-// actionRunning says the last action on sandbox name is still going: its
-// process is alive, and was noted recently enough to be the same one.
+// actionRunning says the last action on sandbox name is still going: its vibe holds the action's lock, or it was asked for
+// moments ago and its vibe hasn't taken the lock yet. Never by a process number: Windows hands an ended action's number to
+// another process within minutes (sbx's docker-docklet, once), which a number can't tell from the action.
 func (d *powerDesk) actionRunning(name string) bool {
-	data, err := fscopy.ReadFile(powerPidPath(d.lay.Home, name))
+	f, err := os.Open(powerLockPath(d.lay.Home, name))
 	if err != nil {
 		return false
 	}
-	var pid int
-	var at int64
-	if n, _ := fmt.Sscanf(strings.TrimSpace(string(data)), "%d %d", &pid, &at); n != 2 {
+	defer f.Close()
+	if filelock.TryLock(f) != nil {
+		return true
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
 		return false
 	}
-	if d.clock().Sub(time.Unix(at, 0)) > powerActionLongest {
+	var asked int64
+	if n, _ := fmt.Sscanf(string(data), "pending %d", &asked); n != 1 {
 		return false
 	}
-	return processAlive(pid)
+	return d.clock().Sub(time.Unix(asked, 0)) < powerActionStartsWithin
+}
+
+// powerActionLock is the lock this vibe holds while it runs a power action for the page (see holdPowerAction); nil for any other.
+var powerActionLock *os.File
+
+// holdPowerAction takes, for a vibe the page started to run a power action, the action's lock, held until this process ends
+// (the system lets it go then): the page tells the action is running by it. The path is taken out of the environment, so
+// what this vibe starts (the background vibe of a start) doesn't take it for its own.
+func holdPowerAction() {
+	path := os.Getenv(powerLockEnv)
+	if path == "" {
+		return
+	}
+	os.Unsetenv(powerLockEnv)
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
+	if err != nil {
+		note("couldn't take the page's action lock, so it can't tell when this ends: %v", err)
+		return
+	}
+	// The page looks by taking the lock itself for a moment: tried again for a few seconds, until it lets go.
+	for tries := 0; tries < 100; tries++ {
+		if filelock.TryLock(f) == nil {
+			f.Truncate(0)
+			f.WriteAt([]byte(fmt.Sprintf("running %d\n", os.Getpid())), 0)
+			powerActionLock = f
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	f.Close()
+	note("couldn't take the page's action lock in 5 seconds, so it can't tell when this ends")
 }
 
 // environWithout is env without the variables names.

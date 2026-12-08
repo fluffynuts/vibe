@@ -221,6 +221,8 @@ func main() {
 	fscopy.OnLongWait = func(path string) {
 		note("waiting for %s: another program (a virus scanner, say) has it open", pathresolve.Tilde(path))
 	}
+	// A vibe the page started to run a power action holds its lock while it runs, so the page can tell when it ends.
+	holdPowerAction()
 	err := run(os.Args[1:])
 	termtitle.Restore()
 	session.Release()
