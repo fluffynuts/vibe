@@ -9,15 +9,23 @@ const { openPage } = require('./page.js')
 
 const syncBody = (extra) => Object.assign({ count: 0, actionable: 0, running: false, auto: false, missing: [], stale: 0, problems: [], skipped: 0 }, extra)
 
-async function stalePage({ stale = 2, running = false, tab = 'conversation', sync, projects = [], storage = {} } = {}) {
-  const at = { sent: [], stale, running, projects }
+// With lag, the state says what the host's last scan of the workspace found (at.scan), as the host scans only every 10 s; a check
+// (POST /api/packages/sync/check) scans at once. Without it, the state says what is so.
+async function stalePage({ stale = 2, running = false, tab = 'conversation', sync, projects = [], storage = {}, lag = false } = {}) {
+  const at = { sent: [], stale, running, projects, checks: 0 }
+  at.scan = { stale, projects }
+  const scanned = () => (lag ? at.scan : { stale: at.stale, projects: at.projects })
   const routes = {
-    '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, admin: true, conversation: true, attention: {}, packagesStale: at.stale, packagesStaleProjects: at.projects }),
+    '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, admin: true, conversation: true, attention: {}, packagesStale: scanned().stale, packagesStaleProjects: scanned().projects }),
     '/api/conversation': () => ({ events: [], last: 0, running: at.running }),
     '/api/conversation/send': (call) => { at.sent.push(call.body.prompt); return { ok: true } },
     '/api/packages': { requests: [], config: null },
     '/api/packages/sync': () => sync || syncBody({ stale: at.stale, staleProjects: at.projects }),
-    '/api/packages/sync/check': () => syncBody({ stale: at.stale, staleProjects: at.projects }),
+    '/api/packages/sync/check': () => {
+      at.checks++
+      at.scan = { stale: at.stale, projects: at.projects }
+      return syncBody({ stale: at.stale, staleProjects: at.projects })
+    },
   }
   const p = await openPage({ routes, storage: Object.assign({ 'vibe-companion-tab': tab }, storage) })
   if (running) await p.every('pollConversation')
@@ -235,24 +243,6 @@ test('a tidy-up that mends them all leaves no notice', async () => {
   } finally { p.close() }
 })
 
-// The turn's end comes from the conversation's poll, the stale projects from the state's: a turn that mended everything ends
-// before the state poll has seen it, so the notice says nothing of what the tidy-up left until a state poll after the end does
-// (review #191).
-test('a tidy-up that ends before the state poll sees it mended says nothing it left', async () => {
-  const p = await stalePage({ stale: 1, projects: ['Runner.Baseline'] })
-  try {
-    p.at.running = true
-    await p.click('convo-stale-ask')
-    p.at.running = false
-    await p.every('pollConversation')
-    assert.doesNotMatch(p.$('convo-stale-text').textContent, /didn't reach/, 'said before a state poll after the turn')
-    p.at.stale = 0
-    p.at.projects = []
-    await p.poll()
-    assert.equal(shown(p, 'convo-stale'), false)
-  } finally { p.close() }
-})
-
 // What the tidy-up didn't reach is said of those projects: others stale later are said as usual.
 test('what the tidy-up left is no longer said once the stale projects change', async () => {
   const p = await stalePage({ stale: 1, projects: ['Runner.Baseline'] })
@@ -266,5 +256,43 @@ test('what the tidy-up left is no longer said once the stale projects change', a
     p.at.projects = ['Other.Project']
     await p.poll()
     assert.doesNotMatch(p.$('convo-stale-text').textContent, /didn't reach/)
+  } finally { p.close() }
+})
+
+// The host scans the workspace only every 10 s, so a state poll just after the turn can still have the projects as they were
+// before the tidy-up: the outcome is decided by a scan asked for once the turn has ended (review #193).
+test('a tidy-up that mended everything is seen so at once, though the host has not scanned since', async () => {
+  const p = await stalePage({ stale: 1, projects: ['Runner.Baseline', 'Runner.Current'], lag: true })
+  try {
+    p.at.running = true
+    await p.click('convo-stale-ask')
+    p.at.stale = 0
+    p.at.projects = []
+    p.at.running = false
+    await p.every('pollConversation')
+    await p.settle()
+    assert.equal(p.at.checks, 1, 'no scan was asked for when the turn ended')
+    assert.equal(shown(p, 'convo-stale'), false)
+    await p.poll()
+    assert.equal(shown(p, 'convo-stale'), false, 'a state poll brought the notice back')
+  } finally { p.close() }
+})
+
+test('a tidy-up that left some projects says which, from the scan asked for, and keeps saying it', async () => {
+  const p = await stalePage({ stale: 2, projects: ['Runner.Baseline', 'Runner.Current'], lag: true })
+  try {
+    p.at.running = true
+    await p.click('convo-stale-ask')
+    p.at.stale = 1
+    p.at.projects = ['Runner.Current']
+    p.at.running = false
+    await p.every('pollConversation')
+    await p.settle()
+    const said = () => p.$('convo-stale-text').textContent
+    assert.match(said(), /didn't reach/)
+    assert.match(said(), /Runner\.Current/)
+    assert.doesNotMatch(said(), /Runner\.Baseline/)
+    await p.poll()
+    assert.match(said(), /didn't reach/, 'the next state poll took it away')
   } finally { p.close() }
 })

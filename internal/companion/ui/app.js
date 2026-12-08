@@ -4932,18 +4932,18 @@
   // staleNames is the projects the notice is about, "(unknown)" for a vibe that doesn't say.
   const staleNames = (projects) => (projects.length ? projects : ['(unknown)'])
 
-  // staleTidy is the agent's tidy-up, once asked for: under way while its turn runs (tidying); its turn over but not yet seen by
-  // a state poll (ended: the turn's end comes from the conversation's poll, the stale projects from the state's, so what it left
-  // is only known at the next state poll); then what it left (tidied: the projects still stale), said until they change. The
-  // notice says which, so that it doesn't read as if the ask went unheard.
-  const staleTidy = { tidying: false, ended: false, tidied: false, left: '' }
+  // staleTidy is the agent's tidy-up, once asked for: under way while its turn runs (tidying); its turn over, what it left not yet
+  // known (ended: the host scans the workspace only every 10 s, so the page asks for a scan when the turn ends, and decides from
+  // it; scanning while that is asked); then what it left (tidied: the projects still stale), said until they change. The notice
+  // says which, so that it doesn't read as if the ask went unheard.
+  const staleTidy = { tidying: false, ended: false, scanning: false, tidied: false, left: '' }
 
-  // renderStaleWaiting draws the notice for count packages stale in projects; fromState says they are a state poll's, newer than
-  // a turn's end before it.
-  function renderStaleWaiting(count, projects, fromState) {
+  // renderStaleWaiting draws the notice for count packages stale in projects; fresh says they are from a scan made after a turn's
+  // end before it (the one asked for then; or, if that ask failed, the next state poll's).
+  function renderStaleWaiting(count, projects, fresh) {
     Object.assign(staleNow, { count, projects })
     const which = JSON.stringify(projects)
-    if (fromState && staleTidy.ended) Object.assign(staleTidy, { tidying: false, ended: false, tidied: count > 0, left: which })
+    if (fresh && staleTidy.ended && !staleTidy.scanning) Object.assign(staleTidy, { tidying: false, ended: false, tidied: count > 0, left: which })
     if (count === 0 || (staleTidy.tidied && which !== staleTidy.left)) Object.assign(staleTidy, { tidying: false, ended: false, tidied: false })
     const dismissed = dismissedStale()
     $('convo-stale').hidden = count === 0 || staleNames(projects).every((name) => dismissed.includes(name))
@@ -4958,9 +4958,17 @@
         : staleText(count, projects)
   }
 
-  // staleTurnEnded is the end of the agent's turn: a tidy-up asked for in it is over, and the next state poll says what it left.
-  function staleTurnEnded() {
-    if (staleTidy.tidying) staleTidy.ended = true
+  // staleTurnEnded is the end of the agent's turn: a tidy-up asked for in it is over, and a scan asked for now says what it left.
+  async function staleTurnEnded() {
+    if (!staleTidy.tidying) return
+    Object.assign(staleTidy, { ended: true, scanning: true })
+    let scan = null
+    try {
+      const res = await api('/api/packages/sync/check', { method: 'POST', body: '{}' })
+      if (res.ok) scan = res.body
+    } catch (e) { /* the next state poll decides instead */ }
+    staleTidy.scanning = false
+    if (scan) renderStaleWaiting(scan.stale || 0, Array.isArray(scan.staleProjects) ? scan.staleProjects : [], true)
   }
 
   function dismissStale() {
