@@ -87,3 +87,23 @@ func TestABannerIsABoxWithItsLinesCentred(t *testing.T) {
 		}
 	}
 }
+
+// A create that fails while Windows has a restart pending isn't tried again (it would fail the same way, a screenful more to
+// scroll past), and ends with the banner: the line saying to restart was lost among sbx's own (a Windows VM, 2026-12-09).
+func TestACreateThatFailsWithARestartPendingEndsWithTheBannerAndNoRetry(t *testing.T) {
+	rebootDueIs(t, true)
+	sbxThere(t, false, nil)
+	create, calls := creates(errors.New("the Windows Hypervisor Platform is unavailable"), nil)
+	var err error
+	said := notesOf(func() { err = createOnceMore(context.Background(), "box", create) })
+	if err == nil || *calls != 1 {
+		t.Fatalf("err %v, calls %d: want one try, failed", err, *calls)
+	}
+	all := strings.Join(said, "\n")
+	if strings.Contains(all, "trying once more") || !strings.Contains(all, "=====") || !strings.Contains(said[len(said)-1], "=====") {
+		t.Errorf("want the banner last, and no retry:\n%s", all)
+	}
+	if !strings.Contains(all, "Restart Windows") {
+		t.Errorf("the banner doesn't say to restart:\n%s", all)
+	}
+}

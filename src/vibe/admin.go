@@ -266,6 +266,7 @@ func (a *companionAdmin) start(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		sayIfRestartPending()
 		return fmt.Errorf("sandbox '%s' didn't start — 'sbx ls' says what state it is in%s", a.name, rebootAdvice())
 	}
 	note("'%s' is running", a.name)

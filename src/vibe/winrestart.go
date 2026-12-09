@@ -27,22 +27,36 @@ func rebootAdvice() string {
 	return ""
 }
 
+// sayIfRestartPending ends a sandbox's start or create that failed, while Windows has a restart pending, with the banner saying
+// to restart it, and says whether it did: a line saying so was lost among sbx's own (a Windows VM, 2026-12-09).
+func sayIfRestartPending() bool {
+	if !rebootDue() {
+		return false
+	}
+	sayBanner("WARNING", "sbx couldn't start the sandbox: Windows has a restart pending", "Restart Windows, then try again")
+	return true
+}
+
+// sayBanner says lines in a red banner (see banner), with a blank line either side.
+func sayBanner(lines ...string) {
+	note("")
+	for _, line := range banner(lines...) {
+		noteAs(line, paint(colorAlert, line))
+	}
+}
+
 // remindToRestart ends --install, when the features it switched on need Windows restarted, by saying so again, in a red
 // banner: said only where they were switched on, it scrolled away under what came after (sbx's own install).
 func remindToRestart(due bool) {
 	if !due {
 		return
 	}
-	note("")
-	for _, line := range banner(
+	sayBanner(
 		"WARNING",
 		"Restart Windows before using vibe",
 		"vibe switched on "+strings.Join(winfeatures.Required, " and ")+",",
 		"which sbx needs to start a sandbox: they only work after a restart",
-	) {
-		noteAs(line, paint(colorAlert, line))
-	}
-	note("")
+	)
 }
 
 // bannerMargin is the space either side of a banner's widest line.
