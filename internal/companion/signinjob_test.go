@@ -169,6 +169,24 @@ func TestACommandThatFailsSaysSoWithWhatItSaid(t *testing.T) {
 	}
 }
 
+// A sign-in that fails says why in its own words, not only its exit status: Claude Code's "Couldn't log in: Request failed with
+// status code 401" came after the prompt for the code, on the same line, and the card said only "exit status 1" (a Windows VM,
+// 2026-12-09).
+func TestAFailedSignInSaysWhyInItsOwnWordsFirst(t *testing.T) {
+	f := newFakeLogin()
+	s := loginServer(f, nil)
+	postJSON(t, s, "/api/signin/start", `{"kind":"agent"}`)
+	f.say("Opening browser to sign in…")
+	f.say("https://claude.ai/oauth/authorize?code=x")
+	f.say("Paste code here if prompted > Couldn't log in: Request failed with status code 401")
+	f.say("")
+	f.finish(errors.New("exit status 1"))
+	j := jobWaitFor(t, s, "the end", func(j jobBody) bool { return j.Done })
+	if j.OK || !strings.HasPrefix(j.Error, "Couldn't log in: Request failed with status code 401") || !strings.Contains(j.Error, "exit status 1") {
+		t.Errorf("error = %q", j.Error)
+	}
+}
+
 func TestOnlyOneSignInRunsAtATime(t *testing.T) {
 	f := newFakeLogin()
 	s := loginServer(f, nil)

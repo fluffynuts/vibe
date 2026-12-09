@@ -143,10 +143,25 @@ func (j *signInJob) follow(p LoginProcess) {
 	case j.reason != "":
 		j.err = j.reason
 	case err != nil:
-		j.err = err.Error()
+		j.err = failedSaying(j.lines, err)
 	default:
 		j.ok = true
 	}
+}
+
+// failedSaying is why a sign-in command failed: the last thing it printed (after a prompt on the same line, as Claude Code's
+// "Paste code here if prompted > Couldn't log in: …"), then how it ended; how it ended alone when it printed nothing.
+func failedSaying(lines []string, err error) string {
+	for i := len(lines) - 1; i >= 0; i-- {
+		said := strings.TrimSpace(lines[i])
+		if at := strings.LastIndex(said, " > "); at >= 0 {
+			said = strings.TrimSpace(said[at+3:])
+		}
+		if said != "" {
+			return said + " (" + err.Error() + ")"
+		}
+	}
+	return err.Error()
 }
 
 func (s *Server) signInStart(w http.ResponseWriter, r *http.Request) {
