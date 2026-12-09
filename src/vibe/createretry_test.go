@@ -39,7 +39,7 @@ func TestASandboxSbxFailedToCreateIsSaidPlainlyAndTriedOnceMore(t *testing.T) {
 	if err != nil || *calls != 2 {
 		t.Fatalf("err %v, calls %d", err, *calls)
 	}
-	for _, want := range []string{"sbx couldn't create sandbox 'box'", "couldn't unpack", "trying once more"} {
+	for _, want := range []string{"sbx couldn't create sandbox 'box'", "couldn't unpack", "space", "trying once more"} {
 		if !strings.Contains(said, want) {
 			t.Errorf("didn't say %q:\n%s", want, said)
 		}

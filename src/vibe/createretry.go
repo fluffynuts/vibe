@@ -32,7 +32,8 @@ func createOnceMore(ctx context.Context, name string, create func() error) error
 func createFailureCause(err error) string {
 	said := err.Error()
 	if strings.Contains(said, "unpacking image") || strings.Contains(said, "failed to extract layer") {
-		return " (Docker couldn't unpack the agent's image)"
+		// A disk too full to install sbx's upgrade was behind the one seen (Windows VM, 2026-12-09).
+		return " (Docker couldn't unpack the agent's image: a disk short of space is one cause, so look at the free space where Docker keeps its images)"
 	}
 	return ""
 }
