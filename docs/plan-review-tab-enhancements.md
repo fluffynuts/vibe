@@ -18,6 +18,9 @@ of the first build. None is urgent. `docs/plan-review-reopen-and-ranges.md` is a
     when gone to (the tree, a comment, goTo).
   - The browser's Ctrl+F then can't find undrawn text, so the tab gets the page's own search over the diff data (like the conversation's),
     which draws the matching file and scrolls to it (the user's idea).
+  - Moving between comments was painfully slow too, on a 700+ file review (the user, 2026-12-09): measure going to the next and previous
+    comment (the bar's arrows, the comments pane's cards), not only the switch to and from the tab, and make it the first thing the change
+    is judged on.
   - Measure before and after with the scratch test (kept at `/tmp/vibe-scratch/` on the dev machine: a `zz_` Go test and a `zz-` uitest,
     run with `VIBE_SCRATCH=1 VIBE_SCRATCH_FILES=n`); keep tests for going to a comment in an undrawn file. Expect several test rounds.
   - Still open from the first build: a very large tracked diff has no cap, and meets the helper's time and memory limits ("reading the
