@@ -36,6 +36,11 @@ a terminal session's agent is ended and attached again around a restart or rebui
   failed with "couldn't verify your sign-in" (Claude Code exiting before answering). Guess: a failed turn left the page pointing at a session
   id with no transcript (vibe keeps a copy only after an answer). Not seen again; next time, keep `~/.vibe/companion/<name>.conversation.json`
   before starting a new conversation.
+  - Ruled out (checked 2026-12-09): a sandbox trashed and made again. The page's conversation and vibe's copy of the transcript live on the
+    host (`state.ConversationPath`, `state.TranscriptPath`), are removed together and only by a delete (`state.Remove`: `--delete`, the
+    Profiles page), and the copy is put back into a sandbox that lacks it before the agent resumes (`keepingTranscript`).
+  - A guard, if it's the failed turns: take a new session id only once a turn has answered, or, when a resume says no such conversation, fall
+    back to the last session vibe holds a transcript of (saying so on the page).
 - **A sign-in sbx says worked but that doesn't take** (sbx v0.55 on Windows: "You are signed in", then `sbx ls` "not signed in"): vibe now
   offers to sign out and in again, which mended it by hand. Its code path is tested with a stand-in sbx only; not yet seen offered for real.
 - **A secret set for one sandbox:** `sbx secret ls` is assumed to show it under the sandbox's name in its SCOPE column (Needs a rebuild reads
