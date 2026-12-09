@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -11,38 +12,61 @@ import (
 	"vibe/internal/state"
 )
 
-// agentAnswering asks the companion page of the vibe running sandbox name
-// whether its agent is part-way through a turn. known is false when the page
-// couldn't be asked (it isn't served, say). A variable for tests.
-var agentAnswering = func(vibeHome, name string) (answering, known bool) {
+// agentWork is what the agent of a vibe is doing that ending that vibe would cut off: a turn part-way through, and the
+// tasks it has running in the background, which end with it.
+type agentWork struct {
+	Answering  bool
+	Background int
+}
+
+// agentActivity asks the companion page of the vibe running sandbox name
+// what its agent is doing. known is false when the page couldn't be asked
+// (it isn't served, say). A variable for tests.
+var agentActivity = func(vibeHome, name string) (work agentWork, known bool) {
 	inst, found, err := state.Load(vibeHome, name)
 	if err != nil || !found || inst.CompanionPort == 0 {
-		return false, false
+		return agentWork{}, false
 	}
 	token, err := state.CompanionToken(vibeHome, name)
 	if err != nil {
-		return false, false
+		return agentWork{}, false
 	}
 	// Asking for what comes after the end asks only how things stand.
 	req, err := http.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:%d/api/conversation?after=%d", inst.CompanionPort, 1<<31-1), nil)
 	if err != nil {
-		return false, false
+		return agentWork{}, false
 	}
 	req.Host = fmt.Sprintf("localhost:%d", inst.CompanionPort)
 	req.Header.Set("X-Vibe-Token", token)
 	client := http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{Proxy: nil}}
 	res, err := client.Do(req)
 	if err != nil {
-		return false, false
+		return agentWork{}, false
 	}
 	defer res.Body.Close()
-	var body struct {
-		Running bool `json:"running"`
+	if res.StatusCode != http.StatusOK {
+		return agentWork{}, false
 	}
-	if res.StatusCode != http.StatusOK || json.NewDecoder(res.Body).Decode(&body) != nil {
-		return false, false
+	work, err = agentWorkFrom(res.Body)
+	return work, err == nil
+}
+
+// agentWorkFrom reads the page's conversation poll as the agent's work. Background work the poll names no task for is
+// counted as one: there is something to lose.
+func agentWorkFrom(body io.Reader) (agentWork, error) {
+	var poll struct {
+		Running    bool              `json:"running"`
+		Background bool              `json:"background"`
+		Tasks      []json.RawMessage `json:"tasks"`
 	}
-	return body.Running, true
+	if err := json.NewDecoder(body).Decode(&poll); err != nil {
+		return agentWork{}, err
+	}
+	work := agentWork{Answering: poll.Running, Background: len(poll.Tasks)}
+	if poll.Background && work.Background == 0 {
+		work.Background = 1
+	}
+	return work, nil
 }
 
 // confirmRestart asks whether to restart after all, for what it would
@@ -106,10 +130,18 @@ func interruptionsOf(vibeHome, name, target string, claims []running.Claim) (int
 		case !c.Headless:
 			interrupts = append(interrupts, fmt.Sprintf("vibe (PID %d) has a terminal session in %s: ending it ends that session, and whatever its agent is doing", c.PID, target))
 		default:
-			if answering, known := agentAnswering(vibeHome, name); answering {
+			work, known := agentActivity(vibeHome, name)
+			if !known {
+				interrupts = append(interrupts, fmt.Sprintf("the headless vibe (PID %d) couldn't be asked whether its agent is part-way through a turn or has work running in the background", c.PID))
+			}
+			if work.Answering {
 				interrupts = append(interrupts, fmt.Sprintf("the agent of the headless vibe (PID %d) is part-way through a turn: ending it cuts the turn off", c.PID))
-			} else if !known {
-				interrupts = append(interrupts, fmt.Sprintf("the headless vibe (PID %d) couldn't be asked whether its agent is part-way through a turn", c.PID))
+			}
+			switch {
+			case work.Background == 1:
+				interrupts = append(interrupts, fmt.Sprintf("the agent of the headless vibe (PID %d) has 1 task running in the background: ending the vibe ends it", c.PID))
+			case work.Background > 1:
+				interrupts = append(interrupts, fmt.Sprintf("the agent of the headless vibe (PID %d) has %d tasks running in the background: ending the vibe ends them", c.PID, work.Background))
 			}
 		}
 	}

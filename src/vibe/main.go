@@ -81,8 +81,9 @@ const usage = `vibe — open (creating if needed) a sandbox for a project folder
                              memories), leaving its sandbox running, and take
                              over, in the mode the one it ended was in: to
                              pick up a new vibe. Asks first when that would
-                             cut off an agent's turn or another terminal's
-                             session (-f: doesn't)
+                             cut off an agent's turn, end its background
+                             work, or end another terminal's session (-f:
+                             doesn't)
   vibe --restart --terminal  ...taking over with a terminal (to get one on a
                              headless sandbox); --headless takes over
                              headless the same way
