@@ -4291,11 +4291,14 @@
 
   // afterCredentialChange tries the agent after a sign-in (signedIn) or a key stored on the card. A sandbox keeps the credential
   // it started with, so one still refused is restarted to use the new one (at once, unless that would stop something running in
-  // it), then tried again; the host rebuilds it instead where a restart can't do (see signInRestart).
+  // it), then tried again; the host rebuilds it instead where a restart can't do (see signInRestart). After a sign-in, a check
+  // that fails some other way goes on to the restart too: a sandbox made for an API key, on the old credential still, can fail
+  // without a 401 ("couldn't verify your sign-in"), and only the host's rebuild mends it.
   async function afterCredentialChange(signedIn) {
     await checkSignInNow()
-    if ((state.agentTrial || {}).state === 'works') { if (signedIn) signedInGoOn(); return }
-    if ((state.agentTrial || {}).state === 'refused') await restartForSignIn({ signedIn })
+    const found = (state.agentTrial || {}).state
+    if (found === 'works') { if (signedIn) signedInGoOn(); return }
+    if (found === 'refused' || signedIn) await restartForSignIn({ signedIn })
   }
 
   // REBUILD_WHY is why a sandbox is rebuilt rather than restarted: sbx fixes how it hands the agent its credential when it makes
@@ -4317,9 +4320,10 @@
     }
     if (res.status === 409 && Array.isArray(res.body.busy)) {
       const rebuild = !!res.body.rebuild
-      const why = rebuild
-        ? 'Anthropic still refuses the agent: ' + REBUILD_WHY + ' A rebuild stops '
-        : 'Anthropic still refuses the agent: this sandbox uses the credential it started with, and restarting it uses the new one. A restart stops '
+      const found = (state.agentTrial || {}).state === 'refused' ? 'Anthropic still refuses the agent: ' : "The agent isn't using the new sign-in yet: "
+      const why = found + (rebuild
+        ? REBUILD_WHY + ' A rebuild stops '
+        : 'this sandbox uses the credential it started with, and restarting it uses the new one. A restart stops ')
       const status = $('signin-status')
       status.replaceChildren(
         el('span', { text: why + res.body.busy.join(', ') + '. ' }),

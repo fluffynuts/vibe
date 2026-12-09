@@ -142,6 +142,24 @@ test('a sign-in still refused restarts the sandbox, then tries again and goes on
   } finally { p.close() }
 })
 
+// A sign-in's credential reaches the agent only once its sandbox is restarted (or rebuilt, for one made for an API key), and a
+// sandbox still on the old one doesn't always say 401: a sandbox made for an API key, signed in on the card, answered that
+// Claude Code couldn't verify the sign-in to load the organisation's settings, a check that "failed". After a sign-in, anything
+// but an answer goes on to the restart, where the host chooses a rebuild; it stopped there instead, the card saying "Signed in".
+test('a sign-in whose check fails, not refused, still goes on to the restart, and a rebuild that would stop something waits', async () => {
+  const p = await signingInThen({
+    restart: (body) => (body.anyway ? { restarting: true, rebuild: true } : { status: 409, body: { error: 'busy', busy: ["this terminal's session (vibe, PID 42)"], rebuild: true } }),
+    found: [{ state: 'failed', detail: "Claude Code couldn't verify your sign-in with Anthropic yet" }, { state: 'works' }],
+  })
+  try {
+    assert.deepEqual(p.host.restarts, [{ signedIn: true }])
+    assert.match(p.$('signin-status').textContent, /this terminal's session \(vibe, PID 42\)/)
+    assert.ok(p.button('Rebuild now', p.$('signin-status')), 'no Rebuild now')
+    assert.doesNotMatch(p.$('signin-status').textContent, /refuses/, 'a check that failed is said as a refusal')
+    assert.match(p.$('signin-status').textContent, /isn't using the new sign-in yet/)
+  } finally { p.close() }
+})
+
 test('a restart that would stop something says what, and waits for Restart now', async () => {
   const p = await signingInThen({
     restart: (body) => (body.anyway ? { restarting: true } : { status: 409, body: { error: 'restarting the sandbox would stop what is running in it', busy: ['a terminal session (vibe, PID 42)'] } }),

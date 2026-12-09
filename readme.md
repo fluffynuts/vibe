@@ -873,7 +873,7 @@ A sandbox found stopped and started again (sbx stops an idle one; the page wakes
 didn't work: a refused key costs nothing to try, and one that works would cost tokens at every wake. The try costs about 600 tokens (it loads none of the agent's tools, MCP servers or instructions; an older Claude Code that doesn't know the flags for that gets the agent's whole set-up, about 35,000); the card's checkbox turns it off for the profile (`checkSignIn: false` in its
 `user-preferences.yaml`). **Check now** tries again, as does storing a new key, and signing in from the card. A sandbox
 keeps the credential it started with: signing in replaces sbx's (a key becomes your subscription), but a running sandbox goes
-on with the old one. So a credential still refused after a sign-in or a new key restarts the sandbox, then tries again; when
+on with the old one. So a credential still refused after a sign-in or a new key restarts the sandbox, then tries again (after a sign-in, so does a check that fails some other way: a sandbox still on its old credential doesn't always say it is refused); when
 that would stop something (work the agent left running, a terminal session, the page's own vibe's included, a shell opened with `vibe -c`) the card says what, with **Restart now**.
 A restart isn't always enough: sbx fixes how it hands a sandbox its credential when it makes the sandbox, and one made while sbx
 held an API key is handed that key for good (its `SBX_CRED_ANTHROPIC_MODE` is `apikey`), whatever you sign in with. A sign-in
