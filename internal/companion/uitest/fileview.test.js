@@ -687,3 +687,57 @@ test('a name the host finds no one file for stays as written', async () => {
     assert.deepEqual(refs(p), [])
   } finally { p.close() }
 })
+
+const svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2'><script>alert(1)</script><rect width='2' height='2'/></svg>\n"
+
+test('an image is shown as the image, named by its path, with no source or copy button', async () => {
+  const image = 'data:image/png;base64,iVBORw0KGgo='
+  const p = await filePage('See `icons/a.png`.', { files: { 'icons/a.png': { path: 'icons/a.png', image } } })
+  try {
+    await p.click(p.$('convo-log').querySelector('button.file-ref'))
+    const img = p.$('file-view-body').querySelector('img')
+    assert.equal(img.getAttribute('src'), image)
+    assert.equal(img.alt, 'icons/a.png')
+    assert.ok(p.$('file-view-mode').hidden)
+    assert.ok(p.$('file-view-copy').hidden)
+  } finally { p.close() }
+})
+
+test('an SVG is drawn as an image, never as part of the page, with a way to its source and back', async () => {
+  const p = await filePage('See `icons/a.svg`.', { files: { 'icons/a.svg': svg } })
+  try {
+    await p.click(p.$('convo-log').querySelector('button.file-ref'))
+    const body = p.$('file-view-body')
+    const img = body.querySelector('img')
+    assert.equal(img.getAttribute('src'), 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg))
+    assert.equal(body.querySelector('svg, script, rect'), null, 'its markup is never in the page, so nothing in it runs')
+    assert.ok(!p.$('file-view-mode').hidden)
+    assert.equal(p.$('file-view-mode').textContent, 'Source')
+    assert.ok(!p.$('file-view-copy').hidden, 'its source can be copied')
+    await p.click('file-view-mode')
+    assert.deepEqual(Array.from(body.querySelectorAll('.fv-line')).map((n) => n.textContent), [svg.trimEnd()])
+    assert.equal(body.querySelector('img'), null)
+    assert.equal(p.$('file-view-mode').textContent, 'Picture')
+    await p.click('file-view-mode')
+    assert.ok(body.querySelector('img'))
+  } finally { p.close() }
+})
+
+test('an SVG named with a line is shown as its source, that line marked', async () => {
+  const p = await filePage('See `a.svg:2`.', { files: { 'a.svg': '<svg>\n<rect/>\n</svg>\n' } })
+  try {
+    await p.click(p.$('convo-log').querySelector('button.file-ref'))
+    assert.equal(p.$('file-view-body').querySelector('img'), null)
+    assert.equal(p.$('file-view-body').querySelector('.fv-line.marked').textContent, '<rect/>')
+    assert.equal(p.$('file-view-mode').textContent, 'Picture')
+  } finally { p.close() }
+})
+
+test('an image that cannot be shown says why, as any file does', async () => {
+  const p = await filePage('See `a.png`.', { files: { 'a.png': { status: 415, body: { error: "a.png has the name of an image (image/png) but isn't one", code: 'notImage' } } } })
+  try {
+    await p.click(p.$('convo-log').querySelector('button.file-ref'))
+    assert.match(p.$('file-view-body').textContent, /isn't one/)
+    assert.equal(p.$('file-view-body').querySelector('img'), null)
+  } finally { p.close() }
+})

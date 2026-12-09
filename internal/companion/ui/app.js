@@ -7614,8 +7614,9 @@
     $('file-view-forward').disabled = viewer.at >= viewer.steps.length - 1
   }
 
-  // showStep shows the step the history is at, read-only: as Markdown if it is, else as it is. The host says
-  // why when it won't (outside the workspace, not there, too big, not text), and that is shown in its place.
+  // showStep shows the step the history is at, read-only: as Markdown if it is, an image or SVG drawn, else as it is. The
+  // host says why when it won't (outside the workspace, not there, too big, not text, not the image its name says), and that
+  // is shown in its place.
   async function showStep() {
     const dialog = $('file-view')
     const step = viewer.steps[viewer.at]
@@ -7646,26 +7647,37 @@
       $('file-view-body').scrollTop = step.place || 0
       return
     }
+    const body = $('file-view-body')
+    if (res.body.image) {
+      body.replaceChildren(el('img', { class: 'fv-image', src: res.body.image, alt: path }))
+      viewer.drawn = true
+      body.scrollTop = step.place || 0
+      return
+    }
     const text = res.body.text
     const isMarkdown = /\.(md|markdown)$/i.test(path)
-    const source = !isMarkdown || step.source === true
+    const isSvg = /\.svg$/i.test(path)
+    // An SVG named at a line is opened at that line of its source: the picture has no lines to mark.
+    const source = isSvg ? step.source ?? !!step.at : !isMarkdown || step.source === true
     const mode = $('file-view-mode')
-    mode.hidden = !isMarkdown
-    mode.textContent = source ? 'Formatted' : 'Source'
-    mode.title = source ? 'Show it formatted' : 'Show its source, the lines numbered'
+    mode.hidden = !isMarkdown && !isSvg
+    mode.textContent = !source ? 'Source' : isSvg ? 'Picture' : 'Formatted'
+    mode.title = !source ? 'Show its source, the lines numbered' : isSvg ? 'Show it drawn' : 'Show it formatted'
     $('file-view-copy').hidden = false
     // They narrow the path bar.
     endOfPath()
     $('file-view-copy').onclick = () => copyText(text)
     viewedFolder = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
-    const body = $('file-view-body')
     const count = lineCount(text)
     const pastEnd = step.at && step.at.from > count
       ? [el('p', { class: 'muted', text: 'Line ' + step.at.from + ' is past the end of ' + path + ' (' + plural(count, 'line') + '): it may have changed since it was named.' })]
       : []
     try {
       const shown = text === '' ? [el('p', { class: 'fv-empty', text: 'Empty File' })]
-        : source ? codeView(text, res.body.colour, step.at) : [markdown(text, { at: step.at, asFile: true })]
+        : source ? codeView(text, res.body.colour, step.at)
+          // Drawn as an image, never put in the page as markup: so nothing in it runs, and it reaches nothing of the page's.
+          : isSvg ? [el('img', { class: 'fv-image', src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text), alt: path })]
+            : [markdown(text, { at: step.at, asFile: true })]
       body.replaceChildren(...pastEnd, ...shown)
     } finally {
       viewedFolder = ''
@@ -7677,7 +7689,7 @@
     else body.scrollTop = pastEnd.length ? body.scrollHeight : 0
   }
 
-  // switchViewerMode shows a Markdown file's source in place of the formatted page, or the other way, from the top
+  // switchViewerMode shows a Markdown file's or SVG's source in place of the formatted page or picture, or the other way, from the top
   // (or its marked line): the two are not the same height.
   function switchViewerMode() {
     const step = viewer.steps[viewer.at]

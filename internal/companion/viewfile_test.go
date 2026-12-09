@@ -2,6 +2,7 @@ package companion
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -480,5 +481,73 @@ func TestNamesPastTheirWhileAreDropped(t *testing.T) {
 	defer s.namesSeen.mu.Unlock()
 	if _, kept := s.namesSeen.at["a.ts"]; kept {
 		t.Error("a name past its while is still kept")
+	}
+}
+
+// Enough of each kind of image for its type to be told from its bytes, with the NULs an image has.
+var imageBytes = map[string]string{
+	"a.png":  "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR",
+	"b.jpg":  "\xff\xd8\xff\xe0\x00\x10JFIF\x00",
+	"c.jpeg": "\xff\xd8\xff\xe0\x00\x10JFIF\x00",
+	"d.gif":  "GIF89a\x01\x00\x01\x00\x00",
+	"e.webp": "RIFF\x1a\x00\x00\x00WEBPVP8 \x00",
+}
+
+var imageTypesOf = map[string]string{"a.png": "image/png", "b.jpg": "image/jpeg", "c.jpeg": "image/jpeg", "d.gif": "image/gif", "e.webp": "image/webp"}
+
+func TestAnImageIsGivenAsItsBytesOfTheTypeItsNameSays(t *testing.T) {
+	ws, _ := workspaceWith(t, imageBytes)
+	for name, bytes := range imageBytes {
+		got, err := readWorkspaceFile(ws, "./"+name)
+		want := "data:" + imageTypesOf[name] + ";base64," + base64.StdEncoding.EncodeToString([]byte(bytes))
+		if err != nil || got.Image != want || got.Text != "" || got.Path != name {
+			t.Errorf("%s: got %+v, %v; want image %q", name, got, err, want)
+		}
+	}
+}
+
+func TestAFileWithAnImagesNameThatIsNotThatImageIsRefused(t *testing.T) {
+	ws, _ := workspaceWith(t, map[string]string{
+		"text.png":    "just words",
+		"gif.png":     imageBytes["d.gif"],
+		"big.png":     imageBytes["a.png"] + strings.Repeat("\x00", maxViewedFile),
+		"picture.svg": "<svg xmlns='http://www.w3.org/2000/svg'/>",
+	})
+	for _, name := range []string{"text.png", "gif.png"} {
+		_, err := readWorkspaceFile(ws, name)
+		refusedAs(t, err, "notImage")
+	}
+	_, err := readWorkspaceFile(ws, "big.png")
+	refusedAs(t, err, "tooBig")
+	// An SVG is text: the page draws it from that.
+	if got, err := readWorkspaceFile(ws, "picture.svg"); err != nil || got.Image != "" || !strings.HasPrefix(got.Text, "<svg") {
+		t.Errorf("svg: got %+v, %v", got, err)
+	}
+}
+
+func TestImagesAreFilesToShowButNotOtherFilesWithNULsOrAnImagesNameAlone(t *testing.T) {
+	ws, _ := workspaceWith(t, map[string]string{
+		"a.png": imageBytes["a.png"], "fake.png": "a\x00b", "gif.png": imageBytes["d.gif"], "words.png": "words",
+		"big.png": imageBytes["a.png"] + strings.Repeat("\x00", maxViewedFile),
+	})
+	got := viewableFiles(ws, []string{"a.png", "fake.png", "gif.png", "words.png", "big.png"})
+	if want := []string{"a.png"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestTheFileCallGivesAnImageAndSaysWhyNotForOneThatIsNot(t *testing.T) {
+	ws, _ := workspaceWith(t, map[string]string{"a.png": imageBytes["a.png"], "text.png": "words"})
+	s := viewServer(t, ws)
+	rec := do(t, s, req{path: "/api/workspace-file?path=a.png", headers: authed(nil)})
+	var ok struct{ Path, Text, Image string }
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &ok) != nil || !strings.HasPrefix(ok.Image, "data:image/png;base64,") || ok.Path != "a.png" {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+	rec = do(t, s, req{path: "/api/workspace-file?path=text.png", headers: authed(nil)})
+	var bad struct{ Error, Code string }
+	json.Unmarshal(rec.Body.Bytes(), &bad)
+	if rec.Code != http.StatusUnsupportedMediaType || bad.Code != "notImage" || !strings.Contains(bad.Error, "text.png") {
+		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }
