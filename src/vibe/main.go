@@ -340,7 +340,7 @@ func run(argv []string) error {
 		if err := doInstall(lay, args.Force, args.UpdateStrategy); err != nil {
 			return err
 		}
-		ensureWindowsFeatures(lay, args.Force)
+		restartDue := ensureWindowsFeatures(lay, args.Force)
 		checkKVM()
 		if err := offerSbxInstall(args.Force); err != nil {
 			return err
@@ -350,6 +350,7 @@ func run(argv []string) error {
 		}
 		reportOutOfDate(lay)
 		sayFirstSteps(firstInstall)
+		remindToRestart(restartDue)
 		return nil
 	}
 

@@ -30,7 +30,21 @@ func checkKVM() {
 // about it, or nil. Anything that starts one asks first, before any
 // question or change: sbx would fail anyway, part-way through, and with
 // less to go on. A variable for tests.
-var vmCheck = func() error { return kvmcheck.Err(kvmcheck.Probe()) }
+var vmCheck = func() error {
+	if err := windowsRestartCheck(); err != nil {
+		return err
+	}
+	return kvmcheck.Err(kvmcheck.Probe())
+}
+
+// windowsRestartCheck is restartStillPending for this machine, on Windows: vibe switched on the hypervisor features, and
+// Windows hasn't restarted since.
+func windowsRestartCheck() error {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	return restartStillPending(vibeHomeDir(), machineBootTime())
+}
 
 // startsAVM says whether what args ask for can start a sandbox's VM:
 // creating, attaching, rebuilding, or reaching into one (which starts a

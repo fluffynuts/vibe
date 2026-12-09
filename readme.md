@@ -63,8 +63,10 @@ shell's profile, it tells you what to add. If `sbx` isn't on your `PATH`, it off
 On Windows, it also checks that the Windows features sbx needs, `HypervisorPlatform` and
 `VirtualMachinePlatform`, are on, and enables them with `dism` if they aren't. `dism` needs admin
 rights even to look, so unless vibe is already running as administrator, it asks first and Windows
-asks for admin rights. If it had to enable them, **restart Windows** before using vibe. Once they're
-found on, later installs don't check again.
+asks for admin rights. If it had to enable them, **restart Windows** before using vibe: the install
+ends with a red banner saying so, and until Windows has restarted, anything that would start a sandbox
+says to restart it instead of failing on sbx's hypervisor error. Once they're found on, later installs
+don't check again.
 On Linux, it checks that `/dev/kvm` exists (if not, the kvm kernel modules aren't loaded, or
 virtualization is off in your BIOS/UEFI) and that you can read and write it. If you can't, it names
 the group to add yourself to (usually `kvm`), or tells you to log out and back in if you've been
