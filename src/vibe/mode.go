@@ -187,6 +187,7 @@ func startMode(lay layout.Layout, args cliargs.Args, name, target string, ended 
 	headless, says := want.resolve()
 	if says != "" {
 		noteAs(modeNotice(says))
+		toldNoSandbox.Store(says == noSandboxHereYet)
 	}
 	return headless, headless && want.createsFirst(), nil
 }

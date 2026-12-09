@@ -75,6 +75,9 @@ func doCreateOrAttach(lay layout.Layout, args cliargs.Args, name, target string)
 		return noSandboxForHeadless(name, target)
 	}
 	profile := resolveProfileName(args, target)
+	if !toldNoSandbox.Load() {
+		noteAs(noSandboxNotice(lay, name, profile))
+	}
 	// The agent first: which features a new profile is offered depends on it.
 	defaultAgent, err := defaultAgentFor(lay, profile)
 	if err != nil {
