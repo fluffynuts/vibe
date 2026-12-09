@@ -4329,7 +4329,9 @@
 
   // restartForSignIn asks the host to restart the sandbox (or rebuild it, asked for outright with rebuild, or chosen by the host
   // after a sign-in), saying what that would stop first, then tries the agent again.
-  const rebuildWhy = (how) => (how.afterRestart ? REBUILD_AFTER_RESTART : REBUILD_WHY)
+  // REBUILD_FOR_SIGN_IN is why a sign-in leads to a rebuild: a restart never brought one to the agent, a rebuild always did.
+  const REBUILD_FOR_SIGN_IN = 'a sandbox only takes up a new sign-in when it is rebuilt (a minute or two; the agent\'s memories are kept).'
+  const rebuildWhy = (how) => (how.afterRestart ? REBUILD_AFTER_RESTART : how.signedIn ? REBUILD_FOR_SIGN_IN : REBUILD_WHY)
 
   async function restartForSignIn(how) {
     const body = {}

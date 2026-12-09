@@ -21,10 +21,6 @@ type SignInTrial struct {
 	// Busy is what is running in the sandbox, besides what the agent left running, that a restart would stop (a terminal
 	// session): said before one is made for a new sign-in.
 	Busy func() []string
-	// Mode is the sandbox's SBX_CRED_ANTHROPIC_MODE ("" when it has none), or why it couldn't be read. It is fixed when sbx makes
-	// the sandbox: one made while sbx held an API key ("apikey") is handed that key whatever the agent signs in with, until it is
-	// rebuilt.
-	Mode func(ctx context.Context) (string, error)
 	// Refused keeps a refusal met mid-turn as the sandbox's last check: the newest word on its sign-in. Nil means it isn't kept.
 	Refused func()
 }
@@ -72,10 +68,9 @@ func (s *Server) lastTrial() *signin.Trial {
 	return nil
 }
 
-// signInRestart restarts the sandbox so that it uses a credential sbx was given since it started (a sandbox keeps the one it
-// started with), or rebuilds it when a restart can't: after a sign-in (signedIn) on a sandbox made for an API key, or when asked
-// to (rebuild), once a restart didn't do. At once when nothing else is running in it, else saying what it would stop, and
-// waiting to be told (anyway).
+// signInRestart restarts the sandbox so that it uses a key stored since it started (a sandbox keeps the credential it started
+// with), or rebuilds it: after a sign-in (signedIn), which only a rebuild brings to the agent, or when asked to (rebuild), once a
+// restart didn't do. At once when nothing else is running in it, else saying what it would stop, and waiting to be told (anyway).
 func (s *Server) signInRestart(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Anyway   bool `json:"anyway"`
@@ -90,16 +85,9 @@ func (s *Server) signInRestart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "this page can't restart the sandbox")
 		return
 	}
-	rebuild := req.Rebuild
-	if !rebuild && req.SignedIn && s.cfg.SignInTrial.Mode != nil {
-		// A mode that couldn't be read isn't taken for one a restart mends: the page is told, and can ask again.
-		mode, err := s.cfg.SignInTrial.Mode(r.Context())
-		if err != nil {
-			writeError(w, http.StatusServiceUnavailable, "couldn't tell whether the sandbox needs a restart or a rebuild: "+err.Error())
-			return
-		}
-		rebuild = mode == "apikey"
-	}
+	// A sign-in reaches the agent only once the sandbox is rebuilt, whatever its mode: a restart after one never mended it (every
+	// run on a Windows VM, 2026-12-09), a rebuild always did. A key stored on the card, sbx hands at once: a restart does.
+	rebuild := req.Rebuild || req.SignedIn
 	if busy := s.runningBesidesTheAgent(); len(busy) > 0 && !req.Anyway {
 		writeJSON(w, http.StatusConflict, map[string]interface{}{"error": "restarting the sandbox would stop what is running in it", "busy": busy, "rebuild": rebuild})
 		return

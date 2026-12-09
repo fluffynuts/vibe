@@ -248,13 +248,13 @@ test('a restart that would stop something says what, and waits for Restart anywa
   } finally { p.close() }
 })
 
-// A sandbox made while sbx held an API key is handed it for good (SBX_CRED_ANTHROPIC_MODE=apikey), whatever the agent signs in
-// with: the host rebuilds it instead of restarting it, and the card says so, and why, while it does.
+// A sign-in reaches the agent only once its sandbox is rebuilt (a restart after one never mended it, on a Windows VM, 2026-12-09):
+// the host rebuilds it, and the card says so, and why, while it does.
 test('a sign-in the host answers with a rebuild says so while it runs, then goes on', async () => {
   const p = await signingInThen({ restart: () => ({ restarting: true, rebuild: true }), found: [REFUSED_TRY, { state: 'works' }] })
   try {
     assert.match(p.host.duringJob || '', /Rebuilding the sandbox/)
-    assert.match(p.host.duringJob, /API key/)
+    assert.match(p.host.duringJob, /takes up a new sign-in when it is rebuilt/)
     assert.equal(p.sent('/api/signin/trial').length, 2, 'not tried again after the rebuild')
     assert.equal(p.$('panel-conversation').hidden, false)
   } finally { p.close() }
@@ -267,7 +267,7 @@ test('a rebuild that would stop something says it is a rebuild, why, and waits f
   })
   try {
     const said = p.$('signin-status').textContent
-    assert.match(said, /API key/)
+    assert.match(said, /takes up a new sign-in when it is rebuilt/)
     assert.match(said, /rebuil/i)
     assert.match(said, /a terminal session \(vibe, PID 42\)/)
     const now = p.button('Rebuild anyway', p.$('signin-status'))

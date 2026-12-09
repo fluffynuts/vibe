@@ -3,10 +3,7 @@ package companion
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"net/http"
-	"strings"
 	"testing"
 
 	"vibe/internal/signin"
@@ -177,7 +174,6 @@ func TestARestartForANewSignInWaitsForWorkTheAgentLeftRunning(t *testing.T) {
 // start; none, and working, after a re-compose). A sign-in there rebuilds the sandbox instead.
 func TestASignInOnASandboxMadeForAnAPIKeyRebuildsIt(t *testing.T) {
 	s, f := restartServer()
-	s.cfg.SignInTrial.Mode = func(context.Context) (string, error) { return "apikey", nil }
 	code, body := send(t, s, "/api/signin/restart", `{"signedIn":true}`)
 	if code != http.StatusAccepted || body["rebuild"] != true {
 		t.Fatalf("code %d, body %v", code, body)
@@ -187,18 +183,25 @@ func TestASignInOnASandboxMadeForAnAPIKeyRebuildsIt(t *testing.T) {
 	}
 }
 
-// A key stored on the card is one sbx hands an apikey sandbox: a restart is enough, as is any sign-in on a sandbox of another mode.
-func TestOnlyASignInOnAnAPIKeySandboxRebuildsIt(t *testing.T) {
-	for _, c := range []struct{ mode, body string }{{"apikey", `{}`}, {"none", `{"signedIn":true}`}, {"", `{"signedIn":true}`}} {
+// A sign-in reaches the agent only once its sandbox is rebuilt, whatever the sandbox's mode: in every run on a Windows VM
+// (2026-12-09, four with mode none, besides those with apikey) a restart after a sign-in never mended the agent, and a rebuild
+// always did, so the restart is no longer tried first. A key stored on the card is handed by sbx at once: a restart does.
+func TestASignInRebuildsTheSandboxWhateverItsModeAndAKeyRestartsIt(t *testing.T) {
+	for _, c := range []struct {
+		body    string
+		rebuild bool
+	}{{`{"signedIn":true}`, true}, {`{}`, false}} {
 		s, f := restartServer()
-		mode := c.mode
-		s.cfg.SignInTrial.Mode = func(context.Context) (string, error) { return mode, nil }
 		code, body := send(t, s, "/api/signin/restart", c.body)
-		if code != http.StatusAccepted || body["rebuild"] == true {
-			t.Fatalf("mode %q, %s: code %d, body %v", c.mode, c.body, code, body)
+		if code != http.StatusAccepted || body["rebuild"] != c.rebuild {
+			t.Fatalf("%s: code %d, body %v", c.body, code, body)
 		}
-		if kinds := restartsDone(t, f); len(kinds) != 1 || kinds[0] != AdminRestart {
-			t.Fatalf("mode %q, %s: done %v, want one restart", c.mode, c.body, kinds)
+		want := AdminRestart
+		if c.rebuild {
+			want = AdminReInit
+		}
+		if kinds := restartsDone(t, f); len(kinds) != 1 || kinds[0] != want {
+			t.Fatalf("%s: done %v, want one %s", c.body, kinds, want)
 		}
 	}
 }
@@ -229,21 +232,5 @@ func TestARestartForASignInSaysItIsOne(t *testing.T) {
 	defer f.mu.Unlock()
 	if len(f.done) != 1 || !f.done[0].ForSignIn {
 		t.Errorf("done %+v: want one action said to be for a sign-in", f.done)
-	}
-}
-
-// A sandbox whose credential mode couldn't be read (sbx slow, the page gone) isn't taken for one that needs only a restart:
-// nothing is begun, and why is said, so the page can ask again (review #188).
-func TestASignInWhoseSandboxModeCannotBeReadBeginsNothing(t *testing.T) {
-	s, f := restartServer()
-	s.cfg.SignInTrial.Mode = func(context.Context) (string, error) { return "", errors.New("sbx didn't answer") }
-	code, body := send(t, s, "/api/signin/restart", `{"signedIn":true}`)
-	if code == http.StatusAccepted || !strings.Contains(fmt.Sprint(body["error"]), "sbx didn't answer") {
-		t.Fatalf("code %d, body %v", code, body)
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if len(f.done) != 0 {
-		t.Errorf("began %+v", f.done)
 	}
 }
