@@ -35,6 +35,6 @@ To settle when it's designed:
 
 ## 4. Smaller gaps
 
-- Headless in the background on Windows (`detach_windows.go`) has never been run there.
+- Headless in the background on Windows (`detach_windows.go`): run in the VM since (2026-12-09), as the Profiles page's **Start…** starts one.
 - The Admin tab's new toast wording is unseen; the user feeds back as they come across it.
 - The compaction notice waits on a real compaction to be seen.
