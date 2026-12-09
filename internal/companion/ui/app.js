@@ -8238,10 +8238,12 @@
     if (Array.isArray(tasks)) convo.tasks = tasks
     const ended = convo.running && !running
     const wasRunning = convo.running
+    const wasBusy = convo.running || convo.background
     convo.background = !running && background
     drawAgentLight(running, background, quietMinutes, compacting)
-    if (running) setFaviconDot('working')
-    else if (convo.running) setFaviconDot(document.visibilityState === 'visible' && document.hasFocus() ? '' : 'done')
+    // Work left running in the background is the agent still busy: the icon pulses until that ends too (the user's call).
+    if (running || background) setFaviconDot('working')
+    else if (wasBusy) setFaviconDot(document.visibilityState === 'visible' && document.hasFocus() ? '' : 'done')
     convo.running = running
     if (ended || (running && !wasRunning)) { if (reviewView.review) drawSubmit(reviewView.review) }
     // What the agent ran is known now, and what was chosen has been used.
