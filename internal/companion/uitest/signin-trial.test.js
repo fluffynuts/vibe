@@ -482,6 +482,25 @@ test('a check that still fails after a restart, not refused, offers a rebuild, s
   } finally { p.close() }
 })
 
+// A rebuild after a restart that didn't mend the agent isn't of a sandbox made for an API key (the VM, 2026-12-09: a sandbox of
+// mode none): what it would stop, and the rebuild itself, are said without claiming it was.
+test('a rebuild asked for after a restart that did not do is not said to be of a sandbox made for an API key', async () => {
+  const failed = { state: 'failed', detail: "Claude Code couldn't verify your sign-in with Anthropic yet" }
+  const p = await signingInThen({
+    restart: (body) => (body.rebuild && !body.anyway ? { status: 409, body: { error: 'busy', busy: ["this terminal's session (vibe, PID 3112)"], rebuild: true } } : { restarting: true, rebuild: !!body.rebuild }),
+    found: [failed, failed, { state: 'works' }],
+  })
+  try {
+    await p.click(p.button('Rebuild now', p.$('signin-status')))
+    const busy = p.$('signin-status').textContent
+    assert.match(busy, /this terminal's session/)
+    assert.doesNotMatch(busy, /made while sbx held an API key/)
+    await p.click(p.button('Rebuild now', p.$('signin-status')))
+    assert.doesNotMatch(p.host.duringJob || '', /made while sbx held an API key/)
+    assert.match(p.host.duringJob || '', /Rebuilding the sandbox/)
+  } finally { p.close() }
+})
+
 // A check under way (Check now's, or the start-up's) keeps Check now off: the card read the poll starts on seeing "checking"
 // no longer turns it back on, and isn't made at all for "checking", which says nothing new of sbx (review #187).
 test('while a check runs, Check now stays off, and the poll reads the card no more', async () => {

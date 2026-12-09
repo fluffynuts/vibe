@@ -4324,9 +4324,13 @@
   // REBUILD_WHY is why a sandbox is rebuilt rather than restarted: sbx fixes how it hands the agent its credential when it makes
   // the sandbox, and one made while it held an API key is handed that key for good.
   const REBUILD_WHY = 'this sandbox was made while sbx held an API key, and sbx hands it that key until it is rebuilt (a minute or two; the agent\'s memories are kept).'
+  // REBUILD_AFTER_RESTART is why, for a rebuild asked for after a restart didn't mend the agent: no API key is known of then.
+  const REBUILD_AFTER_RESTART = 'a restart didn\'t mend it, and a rebuild gives the sandbox the credential sbx holds now (a minute or two; the agent\'s memories are kept).'
 
   // restartForSignIn asks the host to restart the sandbox (or rebuild it, asked for outright with rebuild, or chosen by the host
   // after a sign-in), saying what that would stop first, then tries the agent again.
+  const rebuildWhy = (how) => (how.afterRestart ? REBUILD_AFTER_RESTART : REBUILD_WHY)
+
   async function restartForSignIn(how) {
     const body = {}
     for (const k of ['signedIn', 'rebuild', 'anyway']) if (how[k]) body[k] = true
@@ -4342,7 +4346,7 @@
       const rebuild = !!res.body.rebuild
       const found = (state.agentTrial || {}).state === 'refused' ? 'Anthropic still refuses the agent: ' : "The agent isn't using the new sign-in yet: "
       const why = found + (rebuild
-        ? REBUILD_WHY + ' A rebuild stops '
+        ? rebuildWhy(how) + ' A rebuild stops '
         : 'this sandbox uses the credential it started with, and restarting it uses the new one. A restart stops ')
       const status = $('signin-status')
       status.replaceChildren(
@@ -4355,7 +4359,7 @@
     const what = (res.body && res.body.rebuild) ? 'rebuild' : 'restart'
     if (!res.ok) { signInProblem("Couldn't " + what + ' the sandbox: ' + (res.body.error || 'HTTP ' + res.status)); return }
     signInProblem(what === 'rebuild'
-      ? 'Rebuilding the sandbox, so that it uses the new sign-in: ' + REBUILD_WHY
+      ? 'Rebuilding the sandbox, so that it uses the new sign-in: ' + rebuildWhy(how)
       : 'Restarting the sandbox, so that it uses the new sign-in…')
     signInShown.restarting = true
     showCheckNow()
@@ -4386,7 +4390,7 @@
       const status = $('signin-status')
       status.replaceChildren(
         el('span', { text: found + ' Rebuilding the sandbox gives it the credential sbx holds now (a minute or two; the agent\'s memories are kept). If sbx holds an API key, set a working one, or remove it with `sbx secret rm anthropic -f` and sign in.' }),
-        offerBar(el('button', { type: 'button', text: 'Rebuild now', onclick: () => restartForSignIn({ signedIn: how.signedIn, rebuild: true }) })))
+        offerBar(el('button', { type: 'button', text: 'Rebuild now', onclick: () => restartForSignIn({ signedIn: how.signedIn, rebuild: true, afterRestart: true }) })))
       status.hidden = false
       offeringBelowTheCard()
     } else if (trial.state === 'refused') {
