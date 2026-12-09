@@ -2015,6 +2015,9 @@
     current: null, fileSteering: false,
     // shown is the lines on the page, by "path|side": line number to text.
     shown: new Map(),
+    // near is the files whose lines are drawn as they come near the screen (see fileCard's lazy body), by path; bodyHeights
+    // is how tall each one's lines were when last drawn, by "path|layout", to hold their place once they're dropped.
+    near: new Set(), bodyHeights: new Map(),
     // order is the order the comment arrows go in: 'path', as the files
     // are shown, or 'reading', by the agent's steps.
     order: store.get(REVIEW_ORDER) === 'reading' ? 'reading' : 'path',
@@ -2563,7 +2566,17 @@
     const file = card.closest('.review-file')
     const head = file && file.querySelector(':scope > header')
     if (head) file.style.setProperty('--review-file-head-h', head.getBoundingClientRect().height + 'px')
-    card.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    scrollReviewTo(card)
+  }
+
+  // scrollReviewTo scrolls the diff to el: smoothly when it is near, at once when it is far. A smooth scroll is aimed where
+  // el is as it sets out, and the files whose lines are drawn on its way (watchNear) can be taller than their place was
+  // guessed to be, moving el on: one far down was missed by thousands of pixels. Jumped to, only the files near el are
+  // drawn, and the browser's scroll anchoring keeps el where it landed as those above it grow.
+  function scrollReviewTo(el) {
+    const panel = $('panel-review')
+    const far = Math.abs(el.getBoundingClientRect().top - panel.getBoundingClientRect().top) > 2 * panel.clientHeight
+    el.scrollIntoView({ behavior: far ? 'instant' : 'smooth', block: 'start' })
   }
 
   // setCommentOrder sets the order the comment arrows go in, 'path' or
@@ -2775,7 +2788,7 @@
   // fragment is the page's token.
   function scrollToFile(index) {
     const card = $('review-file-' + index)
-    if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    if (card) scrollReviewTo(card)
   }
 
   // The tree's width, kept for this browser: dragged, or nudged with the
@@ -3405,7 +3418,7 @@
     }
     const focused = focusedBox()
     // The cards drawn last go: so does watching them.
-    if (colourWatch) colourWatch.disconnect()
+    if (nearWatch) nearWatch.disconnect()
     const on = reviewIsOn(rv)
     $('review-start').hidden = on
     $('review-body').hidden = !on
@@ -3449,7 +3462,7 @@
     reviewView.drawn = { files, ordered, placed, threads }
 
     $('review-files').replaceChildren(...(files.length || reviewView.files === null ? [] : [el('p', { class: 'muted', text: 'Nothing to review: no changes.' })]),
-      ...ordered.map((o) => foldIfViewed(o.file, fileCard(o.file, o.stop, o.step, files.indexOf(o.file), placed, threads))))
+      ...ordered.map((o) => watchNear(o.file, foldIfViewed(o.file, fileCard(o.file, o.stop, o.step, files.indexOf(o.file), placed, threads)))))
     drawTree()
     drawCommentsPane()
     // The box that had focus, drawn afresh, keeps it.
@@ -3583,12 +3596,15 @@
     }
   })
 
-  // redrawCard draws file f's card afresh, alone, as its colours come: a
-  // whole redraw for each would take time growing with the square of the
-  // review's size. Its boxes' drafts are kept, and the one with focus keeps it,
-  // as drawReview does. Where the card can't be (something being typed in it,
-  // the files drawn since from another diff), the whole review is, as before:
-  // drawReview waits for the typing to end.
+  // redrawCard draws file f's card afresh, alone, as its colours or its lines
+  // come: a whole redraw for each would take time growing with the square of
+  // the review's size. Its insides are drawn afresh, in the same element: a
+  // smooth scroll on its way to the card (from the tree, say) is dropped by the
+  // browser if the card it was going to leaves the page. Its boxes' drafts are
+  // kept, and the one with focus keeps it, as drawReview does. Where the card
+  // can't be (something being typed in it, the files drawn since from another
+  // diff), the whole review is, as before: drawReview waits for the typing to
+  // end.
   function redrawCard(f) {
     const d = reviewView.drawn
     const o = d && d.files === reviewView.files ? d.ordered.find((x) => x.file === f) : null
@@ -3599,32 +3615,77 @@
       if (box.value.trim()) reviewView.drafts.set(box.dataset.thread, box.value)
     }
     const focused = old.contains(document.activeElement) ? focusedBox() : null
-    if (colourWatch) colourWatch.unobserve(old)
     const card = foldIfViewed(f, fileCard(f, o.stop, o.step, d.files.indexOf(f), d.placed, d.threads))
-    old.replaceWith(card)
-    const again = focused && card.querySelector(focused)
+    old.className = card.className
+    old.replaceChildren(...card.childNodes)
+    const again = focused && old.querySelector(focused)
     if (again) again.focus({ preventScroll: true })
   }
 
-  // colourWhenNear asks for file f's colours once its card is near the
-  // screen (all at once where the browser can't tell): a big review's
-  // files aren't all coloured up front.
-  let colourWatch = null
-  function colourWhenNear(f, card) {
-    if (colourSides(f).every(({ side }) => reviewView.colours.has(f.path + '|' + side))) return
-    if (!window.IntersectionObserver) { fetchColours(f); return }
-    if (!colourWatch) {
-      colourWatch = new IntersectionObserver((entries) => {
+  // watchNear watches file f's card for coming near the screen, and going away from it: near, its colours are asked for
+  // (all at once where the browser can't tell) and its lines drawn; away, colours still on their way are given up, and its
+  // lines dropped. A big review's files aren't all coloured up front, nor all drawn: the time to show the tab, and to lay it
+  // out again, grew with every line of every file.
+  let nearWatch = null
+  function watchNear(f, card) {
+    if (!window.IntersectionObserver) { fetchColours(f); return card }
+    if (!nearWatch) {
+      nearWatch = new IntersectionObserver((entries) => {
         for (const e of entries) {
           const file = (reviewView.files || []).find((x) => x.path === e.target.dataset.path)
           if (!file) continue
-          if (e.isIntersecting) fetchColours(file)
-          else abandonColours(file)
+          if (e.isIntersecting) {
+            fetchColours(file)
+            if (e.target.querySelector(':scope > .review-lazy') && !e.target.classList.contains('viewed')) drawLines(file, e.target)
+          } else {
+            abandonColours(file)
+            dropLines(file, e.target)
+          }
         }
-      }, { rootMargin: '800px 0px' })
+      // The panel is what scrolls: against the window, the margin would be clipped away by it.
+      }, { root: $('panel-review'), rootMargin: '800px 0px' })
     }
-    colourWatch.observe(card)
+    nearWatch.observe(card)
+    return card
   }
+
+  // drawLines draws file f's lines, its card having come near the screen.
+  function drawLines(f, card) {
+    reviewView.near.add(f.path)
+    swapLines(f, card)
+  }
+
+  // swapLines puts file f's lines, or their place, in its card, as they are to be now, leaving the rest of the card be: the
+  // browser keeps what is on the screen still, as lines are drawn or dropped above it, by an element on the screen (its
+  // scroll anchoring), and a card drawn afresh whole takes that element away when it is the one at the top.
+  function swapLines(f, card) {
+    const d = reviewView.drawn
+    const o = d && d.files === reviewView.files ? d.ordered.find((x) => x.file === f) : null
+    const lines = (c) => c.querySelector(':scope > .review-lazy, :scope > table.review-lines')
+    const now = lines(card)
+    const next = o && lines(fileCard(f, o.stop, o.step, d.files.indexOf(f), d.placed, d.threads))
+    if (now && next) now.replaceWith(next)
+    else redrawCard(f)
+  }
+
+  // dropLines takes file f's lines off the page, its card gone well away from the screen, leaving their height in their
+  // place. Not while there is a selection or focus in them, which would go with them.
+  function dropLines(f, card) {
+    if (!reviewView.near.has(f.path)) return
+    const table = card.querySelector(':scope > table.review-lines')
+    // Not shown (another tab, or folded as viewed), every card is away, and its lines measure nothing.
+    if (!table || !table.offsetHeight || selectionTouches(card) || card.contains(document.activeElement)) return
+    reviewView.bodyHeights.set(f.path + '|' + reviewView.layout, table.offsetHeight)
+    reviewView.near.delete(f.path)
+    swapLines(f, card)
+  }
+
+  // How tall the rows of a diff are (app.css: .review-lines' line-height, the padding of tr.hunk's cells, and the gap
+  // buttons' line-height and padding, stacked): what a file's lines are reckoned to take before they have been drawn.
+  const REVIEW_ROW_PX = 20
+  const REVIEW_HUNK_PX = 28
+  const REVIEW_GAP_BUTTON_PX = 18
+  const REVIEW_HUNK_PAD_PX = 8
 
   // codeCell is a line's code, coloured when its side's colouring has the
   // line as it reads (lineRuns), else plain.
@@ -3689,7 +3750,6 @@
       stop ? el('span', { class: 'review-stop', text: said, title: said }) : null,
       diffStat(f), viewedTick(f))
     const card = el('section', { class: 'review-file', id: 'review-file-' + index, 'data-path': f.path }, head)
-    colourWhenNear(f, card)
     if (stop && stop.body) card.append(el('div', { class: 'note' }, markdown(stop.body)))
     // The lines the diff leaves out can be opened, as on GitHub, for a file
     // that's in it on both sides: an added or deleted one is shown whole.
@@ -3784,6 +3844,29 @@
       rows.push(...v.up.flatMap((n) => contextRows(n, g.offset)))
       return rows
     }
+    // gapHeight is how tall gapRows(g, end, header) draws, without drawing it.
+    const gapHeight = (g, end, header) => {
+      if (!expandable) return header === null ? 0 : REVIEW_HUNK_PX
+      const v = R.gapView(g, opened[g.index] || { down: 0, up: 0 }, end)
+      let px = (v.down.filter((n) => !lines || n <= lines.length).length + v.up.length) * REVIEW_ROW_PX
+      if (v.hidden !== 0 && !(end === 'last' && lines && v.hidden === null)) {
+        px += Math.max(header ? REVIEW_HUNK_PX : 0, REVIEW_HUNK_PAD_PX + v.buttons.length * REVIEW_GAP_BUTTON_PX)
+      }
+      return px
+    }
+    // linesHeight is how tall fill draws the lines, without drawing them: as they were last drawn, or reckoned from their
+    // rows, which is short by however much long lines wrap.
+    const linesHeight = () => {
+      const was = reviewView.bodyHeights.get(f.path + '|' + reviewView.layout)
+      if (was !== undefined) return was
+      let px = 0
+      ;(f.hunks || []).forEach((h, hi) => {
+        px += gapHeight(fileGaps[hi], hi === 0 ? 'first' : '', 'header')
+        px += (split ? R.sideBySide(h).length : h.lines.length) * REVIEW_ROW_PX
+      })
+      if (expandable && f.hunks && f.hunks.length) px += gapHeight(fileGaps[f.hunks.length], 'last', null)
+      return px
+    }
     const fill = () => {
       const rows = []
       ;(f.hunks || []).forEach((h, hi) => {
@@ -3839,9 +3922,16 @@
     // A file with comments is never folded: they'd be hidden; nor one with
     // a comment being written on it, nor one the user asked to see.
     const writingHere = reviewView.composer && reviewView.composer.path === f.path
-    if (total > REVIEW_FOLD_LINES && !Object.keys(after).length && !Object.keys(gapped.after).length && !writingHere && !reviewView.unfolded.has(f.path)) {
+    const commented = Object.keys(after).length || Object.keys(gapped.after).length
+    if (total > REVIEW_FOLD_LINES && !commented && !writingHere && !reviewView.unfolded.has(f.path)) {
       card.append(el('p', { class: 'note' }, el('button', { type: 'button', class: 'ghost',
         text: 'Show ' + total + ' lines', onclick: (ev) => { reviewView.unfolded.add(f.path); ev.target.parentNode.replaceWith(table); fill() } })))
+    } else if (window.IntersectionObserver && !commented && !writingHere && !reviewView.near.has(f.path)) {
+      // Drawn once near the screen (watchNear). A file with comments is drawn at once: the comment arrows, and the
+      // comments pane, go to its threads' cards.
+      const lazy = el('div', { class: 'review-lazy', 'aria-busy': 'true' })
+      lazy.style.height = linesHeight() + 'px'
+      card.append(lazy)
     } else {
       fill()
       card.append(table)

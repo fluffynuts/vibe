@@ -163,3 +163,65 @@ func commentsPaneFixture(t *testing.T) string {
 	do(review.Request{Op: "comment", File: "short.txt", Line: 2, Body: "a short one, nothing waiting on you"}, review.User)
 	return servePage(t, dir, store)
 }
+
+// TestABigReviewInFirefox runs uitest/bigreview.firefox.test.js: a review of 200 changed files, which draws only the
+// lines of the files near the screen (and of those with comments), in a real Firefox, where scrolling and layout are
+// real. Three of the files have a comment from the agent.
+func TestABigReviewInFirefox(t *testing.T) {
+	node := needFirefox(t)
+	url := bigReviewFixture(t)
+
+	cmd := exec.Command(node, "--test", "bigreview.firefox.test.js")
+	cmd.Dir = "uitest"
+	cmd.Env = append(os.Environ(), "VIBE_PAGE_URL="+url)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("node --test uitest/bigreview.firefox.test.js failed: %v\n%s", err, out)
+	}
+}
+
+// bigReviewFixture serves the page for a repository of 200 files of 40 lines, every tenth line of each changed, and the
+// agent's comments on files 0, 100 and 109, and gives its address. 109 is in dir09, the last folder, about ten files from
+// the end: the page can't scroll the last file's comment up to the bar, so it's no test of landing on one.
+func bigReviewFixture(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	const files = 200
+	path := func(i int) string { return fmt.Sprintf("src/dir%02d/file%04d.go", i%10, i) }
+	content := func(i int, changed bool) string {
+		var lines []string
+		for n := 1; n <= 40; n++ {
+			l := fmt.Sprintf("line %d of file %d", n, i)
+			if changed && n%10 == 0 {
+				l += " changed"
+			}
+			lines = append(lines, l)
+		}
+		return strings.Join(lines, "\n") + "\n"
+	}
+	write := func(changed bool) {
+		for i := 0; i < files; i++ {
+			p := filepath.Join(dir, path(i))
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(content(i, changed)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	write(false)
+	gitIn(t, dir, "init", "-q", "-b", "main")
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "-m", "start")
+	write(true)
+	store := review.NewStore(t.TempDir())
+	if _, err := store.Do(review.Request{Op: "start"}, review.User); err != nil {
+		t.Fatal(err)
+	}
+	for _, i := range []int{0, 100, 109} {
+		if _, err := store.Do(review.Request{Op: "comment", File: path(i), Line: 20, Body: fmt.Sprintf("P2: on file %d", i)}, review.Agent); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return servePage(t, dir, store)
+}

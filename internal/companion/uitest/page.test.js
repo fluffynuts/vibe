@@ -2545,17 +2545,19 @@ test("a file's colours wait for a selection in its card to be let go", async () 
     assert.ok(cells.length >= 2, 'two lines of code on the new side to select across')
     const sel = p.window.getSelection()
     sel.setBaseAndExtent(cells[0].firstChild, 0, cells[1].firstChild, 1)
+    // The card keeps its element when drawn afresh (a smooth scroll to it would be dropped otherwise): its lines are what's new.
+    const lines = before.querySelector('table')
 
     release()
     await p.settle()
-    assert.equal(card(), before, 'the card was not drawn afresh under the selection')
+    assert.equal(card().querySelector('table'), lines, 'the card was not drawn afresh under the selection')
     assert.ok(!sel.isCollapsed && before.contains(sel.anchorNode), 'the selection is as it was')
     assert.equal(before.querySelector('.hl-kw'), null, 'not coloured yet')
 
     sel.removeAllRanges()
     p.window.document.dispatchEvent(new p.window.Event('selectionchange'))
     await p.settle()
-    assert.notEqual(card(), before, 'drawn afresh once the selection was let go')
+    assert.notEqual(card().querySelector('table'), lines, 'drawn afresh once the selection was let go')
     assert.ok(card().querySelector('.hl-kw'), 'and coloured')
   } finally { p.close() }
 })
