@@ -171,15 +171,20 @@ func TestInstallUpdateStrategyIsCheckedFirst(t *testing.T) {
 	}
 }
 
-func TestOfferSbxInstallOnlyHintsWithForce(t *testing.T) {
-	old := sbxOnPath
-	defer func() { sbxOnPath = old }()
+// -f takes the question's answer, yes, without asking, as it does for the Windows features: it only hinted, and a VM installed
+// with -f was left without sbx (2026-12-09). An sbx already there isn't installed again.
+func TestOfferSbxInstallInstallsWithForce(t *testing.T) {
+	oldOnPath, oldInstall := sbxOnPath, installSbxForOffer
+	t.Cleanup(func() { sbxOnPath, installSbxForOffer = oldOnPath, oldInstall })
 	for _, onPath := range []bool{true, false} {
 		sbxOnPath = func() bool { return onPath }
-		// With -f nothing is asked and nothing is downloaded: a missing sbx
-		// only gets a hint.
+		installs := 0
+		installSbxForOffer = func(bool) error { installs++; return nil }
 		if err := offerSbxInstall(true); err != nil {
-			t.Errorf("offerSbxInstall(force) with sbx on PATH=%v = %v", onPath, err)
+			t.Errorf("sbx on PATH %v: %v", onPath, err)
+		}
+		if want := map[bool]int{true: 0, false: 1}[onPath]; installs != want {
+			t.Errorf("sbx on PATH %v: installed %d times, want %d", onPath, installs, want)
 		}
 	}
 }
