@@ -9,7 +9,7 @@ const { openPage } = require('./page.js')
 const SIGNED_IN = { state: 'signed-in', detail: 'API key', manual: ['do this'] }
 const REFUSED = { state: 'refused', detail: "Anthropic refused the agent's credentials (401)", manual: ['do this'] }
 
-async function pageWith({ tab = 'admin', agentTrial = null, part = SIGNED_IN, atStart = true, found = { state: 'works' } } = {}) {
+async function pageWith({ tab = 'admin', agentTrial = null, part = SIGNED_IN, atStart = true, found = { state: 'works' }, restart = () => ({ restarting: true }) } = {}) {
   const trial = { atStart }
   const p = await openPage({
     routes: {
@@ -21,6 +21,7 @@ async function pageWith({ tab = 'admin', agentTrial = null, part = SIGNED_IN, at
       '/api/signin/trial': (call) => (call.method === 'POST' ? found : { atStart: trial.atStart, last: agentTrial }),
       '/api/signin/trial/at-start': (call) => { trial.atStart = call.body.on; return { atStart: trial.atStart } },
       '/api/signin/apikey': { set: true },
+      '/api/signin/restart': (call) => restart(call.body),
       '/api/conversation': { events: [], last: 0, running: false },
       '/api/log': { entries: [] },
     },
@@ -38,6 +39,33 @@ test('a refused credential is said on the card, with a way to sign in again', as
     assert.match(agentRow(p).querySelector('.pill').textContent, /refused/i)
     assert.match(agentRow(p).querySelector('.pill').className, /bad/)
     assert.ok(p.button('Sign in', agentRow(p)), 'no Sign in button for a refused credential')
+  } finally { p.close() }
+})
+
+// A sandbox made while sbx held an API key is handed that key until it is rebuilt: once sbx holds a sign-in, the host says it
+// needs a rebuild (seen with no sign-in on the card to lead to one: the card said "Signed in" over every prompt failing).
+const NEEDS_REBUILD = { state: 'needs-rebuild', detail: 'this sandbox was made while sbx held an API key, and sbx hands it that key until it is rebuilt', manual: ['do this'] }
+
+test('a sandbox that needs a rebuild for its sign-in says so on the card, with Rebuild now, which says what it would stop', async () => {
+  const asked = []
+  const { p } = await pageWith({ part: NEEDS_REBUILD, restart: (body) => { asked.push(body); return { status: 409, body: { error: 'busy', busy: ["this terminal's session (vibe, PID 42)"], rebuild: true } } } })
+  try {
+    assert.match(agentRow(p).querySelector('.pill').textContent, /needs a rebuild/i)
+    assert.match(agentRow(p).querySelector('.pill').className, /bad/)
+    const rebuild = p.button('Rebuild now', agentRow(p))
+    assert.ok(rebuild, 'no Rebuild now on the card')
+    await p.click(rebuild)
+    assert.deepEqual(asked, [{ rebuild: true }])
+    assert.match(p.$('signin-status').textContent, /this terminal's session \(vibe, PID 42\)/)
+    assert.ok(p.button('Rebuild now', p.$('signin-status')), 'what it would stop is said without a way to go ahead')
+  } finally { p.close() }
+})
+
+test('a sandbox that needs a rebuild for its sign-in is said on the Conversation tab', async () => {
+  const { p } = await pageWith({ part: NEEDS_REBUILD })
+  try {
+    assert.equal(p.$('convo-signin').hidden, false)
+    assert.match(p.$('convo-signin-text').textContent, /rebuil/)
   } finally { p.close() }
 })
 

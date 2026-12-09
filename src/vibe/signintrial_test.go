@@ -245,6 +245,7 @@ func TestARefusalOnASandboxMadeForAnAPIKeySaysASignInNeedsARebuild(t *testing.T)
 			claude: func(context.Context) (string, string, error) {
 				return mode, `{"loggedIn":true,"authMethod":"claude.ai"}`, nil
 			},
+			held: func(context.Context) (string, error) { return "  (global)   service   anthropic   (stored)\n", nil },
 		}).AgentPart
 	}
 	part := card("apikey")

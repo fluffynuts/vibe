@@ -4078,7 +4078,7 @@
   const CODE_PATIENCE_POLLS = 15
   // How soon after a look at the sign-ins a failed prompt asks for another.
   const SIGNIN_RECHECK_MS = 10000
-  const SIGNIN_WORDS = { 'signed-in': ['Signed in', 'ok'], 'signed-out': ['Signed out', 'bad'], refused: ['Refused', 'bad'], checking: ['Checking…', ''], 'needs-policy': ['Needs a network policy', 'bad'], unknown: ['Unknown', ''], unsupported: ['Not checked', ''] }
+  const SIGNIN_WORDS = { 'signed-in': ['Signed in', 'ok'], 'signed-out': ['Signed out', 'bad'], refused: ['Refused', 'bad'], 'needs-rebuild': ['Needs a rebuild', 'bad'], checking: ['Checking…', ''], 'needs-policy': ['Needs a network policy', 'bad'], unknown: ['Unknown', ''], unsupported: ['Not checked', ''] }
 
   function renderSignInPart(id, name, part, kind) {
     const [word, cls] = SIGNIN_WORDS[part.state] || SIGNIN_WORDS.unknown
@@ -4086,7 +4086,9 @@
     const steps = (part.manual || []).map((line) => el('li', { text: line }))
     const go = state.signinStart && (part.state === 'signed-out' || part.state === 'refused')
       ? el('button', { type: 'button', class: 'signin-go', 'data-kind': kind, text: 'Sign in', disabled: signInShown.watching, onclick: () => startSignIn(kind) })
-      : null
+      : state.admin && part.state === 'needs-rebuild'
+        ? el('button', { type: 'button', class: 'signin-rebuild', text: 'Rebuild now', disabled: signInShown.watching || signInShown.restarting, onclick: () => restartForSignIn({ rebuild: true }) })
+        : null
     box.replaceChildren(...[
       el('div', { class: 'signin-head' }, el('strong', { text: name }), el('span', { class: 'pill ' + cls, text: word }), go),
       part.detail ? el('p', { class: 'note muted', text: part.detail }) : null,
@@ -4152,10 +4154,13 @@
     const trial = (state.agentTrial || {}).state
     const refused = (parts.agentSignIn || {}).state === 'refused' || trial === 'refused'
     const agent = (parts.agentSignIn || {}).state === 'signed-out' || trial === 'signed-out'
+    const rebuild = (parts.agentSignIn || {}).state === 'needs-rebuild'
     const name = parts.agent || 'The agent'
-    $('convo-signin').hidden = !(docker || refused || agent)
+    $('convo-signin').hidden = !(docker || refused || agent || rebuild)
     $('convo-signin-text').textContent = docker
       ? 'sbx is not signed in to Docker, so nothing can start. Sign in from the Admin tab.'
+      : rebuild
+        ? name + " can't use the sign-in sbx holds until this sandbox is rebuilt (it was made while sbx held an API key). Rebuild it from the Admin tab's Sign-in card."
       : refused
         ? name + "'s credentials were refused by Anthropic, so it cannot answer. Sign in again, or set a working API key, from the Admin tab."
         : name + ' is not signed in, so it cannot answer yet. Sign in from the Admin tab.'

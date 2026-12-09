@@ -879,7 +879,9 @@ A restart isn't always enough: sbx fixes how it hands a sandbox its credential w
 held an API key is handed that key for good (its `SBX_CRED_ANTHROPIC_MODE` is `apikey`), whatever you sign in with. A sign-in
 there rebuilds the sandbox instead (a minute or two; the agent's memories are kept), and a credential still refused after a
 restart offers **Rebuild now**. A prompt that meets a refused key mid-turn
-(Claude retries one for minutes) is stopped at the first refusal, and the Conversation tab says why and what to do.
+(Claude retries one for minutes) is stopped at the first refusal, and the Conversation tab says why and what to do. A sandbox made while sbx held an API key, while sbx holds a sign-in now (however it got
+there: the card, `sbx secret`, another sandbox's sign-in), shows as **Needs a rebuild**, on the card (with **Rebuild now**) and the
+Conversation tab: its agent fails however it is signed in, and not always as refused. vibe asks sbx what it holds only for such a sandbox.
 
 When sbx has been signed out of Docker (`sbx logout` does it, and stops your sandboxes), a sandbox sbx has stopped can't be
 woken. With no terminal to answer on (as vibe runs it for the page), `sbx exec` fails at once, pointing to `sbx login`; on a
