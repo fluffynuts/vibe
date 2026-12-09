@@ -67,6 +67,7 @@ func offerSbxSignIn(ctx context.Context, s sbxSignInSteps) bool {
 		return false
 	}
 	err := s.login()
+	signedOutFirst := false
 	if errors.Is(err, sbxrun.ErrStaleSignIn) {
 		// A clock that is off makes every token look expired on arrival, in the same words: signing out wouldn't mend it,
 		// and would stop the sandboxes.
@@ -75,39 +76,73 @@ func offerSbxSignIn(ctx context.Context, s sbxSignInSteps) bool {
 			return false
 		}
 		// sbx can't sign in over an expired sign-in it still holds, and says nothing of the way out (docker/sbx-releases
-		// issue #958): signing out first clears it. That stops every running sandbox, so it is asked first, saying what it ends.
-		s.explain("  sbx still holds an expired sign-in, which it can't sign in over (docker/sbx-releases issue #958): signing out first clears it, though that stops every running sandbox")
-		sessions := s.running()
-		question := "Sign sbx out, which stops every running sandbox, then sign in again?"
-		def := 0
-		if len(sessions) > 0 {
-			question = "Sign sbx out, which stops every running sandbox and ends " + strings.Join(sessions, ", ") + ", then sign in again?"
-			def = 1
-		}
-		idx, ok := s.choose(question, []string{
-			"yes: sign out, then in again",
-			"no: leave it as it is for now",
-		}, def)
-		if !ok || idx != 0 {
-			s.say("  left as it is: when it suits you, run 'sbx logout' (it stops your sandboxes), then 'sbx login'")
+		// issue #958): signing out first clears it.
+		var yes bool
+		if yes, err = s.signOutThenIn("  sbx still holds an expired sign-in, which it can't sign in over (docker/sbx-releases issue #958): signing out first clears it, though that stops every running sandbox"); !yes {
 			return false
 		}
-		if err = s.logout(); err == nil {
-			err = s.login()
-		}
+		signedOutFirst = true
 	}
 	if err != nil {
 		s.say(fmt.Sprintf("  WARNING: sbx login failed (%s). Run it again by hand: sbx login", err))
 		return false
 	}
-	// Whether it took is asked of sbx, not taken from its having exited.
+	if s.signedIn(ctx) {
+		return true
+	}
+	// sbx can say it signed in and still not be (sbx v0.55 on Windows: "could not refresh sandbox policies in the running
+	// daemon", then sbx ls "not signed in to Docker"): signing in again did nothing, signing out first mended it.
+	if !signedOutFirst {
+		yes := false
+		if yes, err = s.signOutThenIn("  sbx says it signed in, but it still isn't signed in: signing out first, then in again, clears that, though it stops every running sandbox"); !yes {
+			return false
+		}
+		if err != nil {
+			s.say(fmt.Sprintf("  WARNING: sbx login failed (%s). Run it again by hand: sbx login", err))
+			return false
+		}
+		if s.signedIn(ctx) {
+			return true
+		}
+	}
+	s.say("  WARNING: sbx login finished, but sbx still isn't signed in. Run it again by hand: sbx logout (it stops your sandboxes), then sbx login")
+	return false
+}
+
+// signedIn asks sbx whether it is signed in now, rather than taking it from a sign-in having exited, and says so when it is.
+func (s sbxSignInSteps) signedIn(ctx context.Context) bool {
 	out, err := s.recheck(ctx)
 	if signin.Docker(out, err, ctx.Err() != nil).State == signin.SignedIn {
 		s.say("  signed in to Docker")
 		return true
 	}
-	s.say("  WARNING: sbx login finished, but sbx still isn't signed in. Run it again by hand: sbx login")
 	return false
+}
+
+// signOutThenIn says why (so as to stand out), then asks whether to sign sbx out and in again, which stops every running
+// sandbox: its own question, naming the vibe sessions it would end, its default no when there are any. Told yes, it signs out
+// and in, giving the sign-in's error; told no, it says how to do it later, and yes is false.
+func (s sbxSignInSteps) signOutThenIn(why string) (yes bool, err error) {
+	s.explain(why)
+	sessions := s.running()
+	question := "Sign sbx out, which stops every running sandbox, then sign in again?"
+	def := 0
+	if len(sessions) > 0 {
+		question = "Sign sbx out, which stops every running sandbox and ends " + strings.Join(sessions, ", ") + ", then sign in again?"
+		def = 1
+	}
+	idx, ok := s.choose(question, []string{
+		"yes: sign out, then in again",
+		"no: leave it as it is for now",
+	}, def)
+	if !ok || idx != 0 {
+		s.say("  left as it is: when it suits you, run 'sbx logout' (it stops your sandboxes), then 'sbx login'")
+		return false, nil
+	}
+	if err = s.logout(); err == nil {
+		err = s.login()
+	}
+	return true, err
 }
 
 // vibeSessions names the vibe sessions among claims (not a hold for a piece of work), by folder and PID, for a question about

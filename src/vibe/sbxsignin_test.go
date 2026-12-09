@@ -12,7 +12,10 @@ import (
 )
 
 type fakeSbxSignIn struct {
-	after    string // what sbx says after the sign-in
+	after string // what sbx says after the sign-in
+	// afters, when set, is what sbx says at each look after a sign-in in turn, before after.
+	afters   []string
+	rechecks int
 	picked   bool
 	pick     int
 	loginErr error
@@ -51,10 +54,15 @@ func (f *fakeSbxSignIn) run() bool {
 		},
 		logout: func() error { f.logouts++; return nil },
 		recheck: func(context.Context) (string, error) {
-			if f.after == "[]" {
-				return f.after, nil
+			f.rechecks++
+			said := f.after
+			if len(f.afters) >= f.rechecks {
+				said = f.afters[f.rechecks-1]
 			}
-			return f.after, errors.New("exit 1")
+			if said == "[]" {
+				return said, nil
+			}
+			return said, errors.New("exit 1")
 		},
 		say:     func(line string) { f.messages = append(f.messages, line) },
 		explain: func(line string) { f.explained = append(f.explained, line) },
@@ -106,6 +114,41 @@ func TestASignInThatSbxStillDoesNotAcceptIsSaidAndNotCountedAsDone(t *testing.T)
 	f := &fakeSbxSignIn{after: "error: not signed in to Docker", picked: true}
 	if f.run() || !strings.Contains(f.said(), "WARNING") {
 		t.Errorf("it called a sign-in that didn't take a success: %q", f.said())
+	}
+}
+
+// sbx can say it signed in ("You are signed in [username: …]", "could not refresh sandbox policies in the running daemon") and
+// still not be: sbx ls says "not signed in to Docker" (sbx v0.55 on Windows, 2026-12-09). Signing in again did nothing; signing
+// out, then in, mended it. That is offered, asked first as it stops every running sandbox.
+func TestASignInThatDoesNotTakeIsSignedOutOfThenSignedInAgain(t *testing.T) {
+	f := &fakeSbxSignIn{afters: []string{"error: not signed in to Docker", "[]"}, picked: true, pick: 0}
+	if !f.run() || f.logouts != 1 || f.logins != 2 {
+		t.Fatalf("logouts %d, logins %d, said %q: want signed out once, then in again", f.logouts, f.logins, f.said())
+	}
+	if len(f.asked) != 2 || !strings.Contains(f.asked[1], "Sign sbx out") {
+		t.Fatalf("the sign-out wasn't asked first: %q", f.asked)
+	}
+	why := strings.Join(f.explained, "\n")
+	for _, want := range []string{"still isn't signed in", "signing out", "stops"} {
+		if !strings.Contains(why, want) {
+			t.Errorf("it doesn't say %q so as to stand out: explained %q", want, why)
+		}
+	}
+}
+
+// Answered no, nothing is signed out, and how to do it later is said.
+func TestASignInThatDoesNotTakeSignsNothingOutWhenToldNo(t *testing.T) {
+	f := &fakeSbxSignIn{afters: []string{"error: not signed in to Docker"}, picked: true, picks: []int{0, 1}}
+	if f.run() || f.logouts != 0 || !strings.Contains(f.said(), "sbx logout") {
+		t.Fatalf("logouts %d, said %q", f.logouts, f.said())
+	}
+}
+
+// Signed out and in again and still not signed in: said, once, with no third sign-in.
+func TestASignInThatStillDoesNotTakeAfterSigningOutIsSaidOnce(t *testing.T) {
+	f := &fakeSbxSignIn{after: "error: not signed in to Docker", picked: true, pick: 0}
+	if f.run() || f.logouts != 1 || f.logins != 2 || !strings.Contains(f.said(), "WARNING") {
+		t.Fatalf("logouts %d, logins %d, said %q", f.logouts, f.logins, f.said())
 	}
 }
 
