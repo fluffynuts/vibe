@@ -4086,7 +4086,7 @@
     const steps = (part.manual || []).map((line) => el('li', { text: line }))
     const go = state.signinStart && (part.state === 'signed-out' || part.state === 'refused')
       ? el('button', { type: 'button', class: 'signin-go', 'data-kind': kind, text: 'Sign in', disabled: signInShown.watching, onclick: () => startSignIn(kind) })
-      : state.admin && part.state === 'needs-rebuild'
+      : state.admin && part.state === 'needs-rebuild' && !signInShown.offering
         ? el('button', { type: 'button', class: 'signin-rebuild', text: 'Rebuild now', disabled: signInShown.watching || signInShown.restarting, onclick: () => restartForSignIn({ rebuild: true }) })
         : null
     box.replaceChildren(...[
@@ -4139,7 +4139,15 @@
     })
   }
 
+  // offeringBelowTheCard notes that the message below the card offers a restart or rebuild, which is then the only one: the card's
+  // own Rebuild now (for a sandbox that needs one) would only say the same again, and seemed to do nothing.
+  function offeringBelowTheCard() {
+    signInShown.offering = true
+    for (const b of $('signin-agent').querySelectorAll('.signin-rebuild')) b.remove()
+  }
+
   function signInProblem(text) {
+    signInShown.offering = false
     const status = $('signin-status')
     status.textContent = text
     status.hidden = !text
@@ -4334,6 +4342,7 @@
         el('span', { text: why + res.body.busy.join(', ') + '. ' }),
         el('button', { type: 'button', class: 'small', text: rebuild ? 'Rebuild now' : 'Restart now', onclick: () => restartForSignIn(Object.assign({}, how, { anyway: true })) }))
       status.hidden = false
+      offeringBelowTheCard()
       return
     }
     const what = (res.body && res.body.rebuild) ? 'rebuild' : 'restart'
@@ -4370,6 +4379,7 @@
         el('span', { text: 'Anthropic still refuses the agent after a restart. Rebuilding the sandbox gives it the credential sbx holds now (a minute or two; the agent\'s memories are kept). If sbx holds an API key, set a working one, or remove it with `sbx secret rm anthropic -f` and sign in. ' }),
         el('button', { type: 'button', class: 'small', text: 'Rebuild now', onclick: () => restartForSignIn({ signedIn: how.signedIn, rebuild: true }) }))
       status.hidden = false
+      offeringBelowTheCard()
     } else {
       signInProblem('Anthropic still refuses the agent after a rebuild. If sbx holds an API key, set a working one, or remove it with `sbx secret rm anthropic -f` and sign in, then Check now.')
     }

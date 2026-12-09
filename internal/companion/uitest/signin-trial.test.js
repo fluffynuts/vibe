@@ -58,8 +58,11 @@ test('a sandbox that needs a rebuild for its sign-in says so on the card, with R
     assert.deepEqual(asked, [{ rebuild: true }])
     assert.match(p.$('signin-status').textContent, /this terminal's session \(vibe, PID 42\)/)
     assert.ok(p.button('Rebuild now', p.$('signin-status')), 'what it would stop is said without a way to go ahead')
+    assert.equal(rebuildButtons(p).length, 1, 'two Rebuild now buttons, one of which only says the same again')
   } finally { p.close() }
 })
+
+const rebuildButtons = (p) => Array.from(p.$('panel-admin').querySelectorAll('button')).filter((b) => b.textContent === 'Rebuild now' && !b.hidden && !b.closest('[hidden]'))
 
 test('a sandbox that needs a rebuild for its sign-in is said on the Conversation tab', async () => {
   const { p } = await pageWith({ part: NEEDS_REBUILD })
@@ -124,8 +127,8 @@ test('a trial that worked says nothing on the Conversation tab', async () => {
 })
 
 // signingInThen is signingIn with a host that answers a restart as restart says, and tries as found (in turn, per try).
-async function signingInThen({ restart, found, job = { kind: 'restart', running: false }, adminAnswer, before }) {
-  const host = { job: { kind: '', running: false, done: false, ok: false, lines: [] }, tries: 0, restarts: [] }
+async function signingInThen({ restart, found, job = { kind: 'restart', running: false }, adminAnswer, before, signIn = REFUSED }) {
+  const host = { job: { kind: '', running: false, done: false, ok: false, lines: [] }, tries: 0, restarts: [], signIn: REFUSED }
   const p = await openPage({
     before,
     routes: {
@@ -137,7 +140,7 @@ async function signingInThen({ restart, found, job = { kind: 'restart', running:
         if (adminAnswer && host.restarts.length) return adminAnswer()
         return { state: 'running', info: '', job }
       },
-      '/api/signin': () => ({ agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: REFUSED }),
+      '/api/signin': () => ({ agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: host.signIn }),
       '/api/signin/start': (call) => { host.job = { kind: call.body.kind, running: true, done: false, ok: false, lines: [] }; return host.job },
       '/api/signin/job': () => host.job,
       '/api/signin/trial': (call) => (call.method === 'POST' ? found[Math.min(host.tries++, found.length - 1)] : { atStart: true, last: null }),
@@ -151,6 +154,7 @@ async function signingInThen({ restart, found, job = { kind: 'restart', running:
   await p.settle()
   await p.click(p.button('Sign in', p.$('signin-agent')))
   host.job = { kind: 'agent', running: false, done: true, ok: true, lines: [] }
+  host.signIn = signIn
   await p.every('pollSignInJob')
   await p.settle()
   p.host = host
@@ -158,6 +162,21 @@ async function signingInThen({ restart, found, job = { kind: 'restart', running:
 }
 
 const REFUSED_TRY = { state: 'refused', detail: "Anthropic refused the agent's credentials (401)" }
+
+// A sign-in that ends needing a rebuild offers it below the card, saying what it would stop; the card read after it says Needs a
+// rebuild too. Both showed a Rebuild now (seen 2026-12-09): the card's only said what was said already, and seemed to do nothing.
+test('a rebuild offered below the card is the only Rebuild now, though the card reads Needs a rebuild', async () => {
+  const p = await signingInThen({
+    restart: (body) => (body.anyway ? { restarting: true, rebuild: true } : { status: 409, body: { error: 'busy', busy: ['a shell in the sandbox (vibe -c, PID 8336)'], rebuild: true } }),
+    found: [REFUSED_TRY],
+    signIn: NEEDS_REBUILD,
+  })
+  try {
+    assert.ok(p.button('Rebuild now', p.$('signin-status')), 'no Rebuild now below the card')
+    assert.match(p.$('signin-agent').textContent, /Needs a rebuild/)
+    assert.equal(rebuildButtons(p).length, 1, 'two Rebuild now buttons')
+  } finally { p.close() }
+})
 
 // A sandbox keeps the credential it started with (the user: signed in on the card, still refused until the sandbox was stopped
 // and started): one still refused after a sign-in is restarted, and tried again.
