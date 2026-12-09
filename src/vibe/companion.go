@@ -619,6 +619,14 @@ var stoppedOnPurpose atomic.Bool
 // stopped for a while, and the page coming back to the screen doesn't start it (see companionAdmin.do).
 var sandboxBeingChanged atomic.Bool
 
+// sandboxGone is set when an action of the Admin tab failed after taking the sandbox away (a rebuild whose create failed): the
+// job has said so, and what to do. The page waking a sandbox that isn't there only added "not found … please report this".
+// The next action that takes the sandbox away clears it, as it may make one.
+var sandboxGone atomic.Bool
+
+// sandboxExists is sbxrun.Exists, apart for tests.
+var sandboxExists = sbxrun.Exists
+
 // keepAwakeFor is what the companion page asks for while it's in view, and
 // the page's server while the agent is at work:
 // sbx stops a sandbox about a minute after nothing is attached to it, and
@@ -634,7 +642,7 @@ func keepAwakeFor(name string) func() string {
 		attachedMu.Lock()
 		busy := attached
 		attachedMu.Unlock()
-		if busy || stoppedOnPurpose.Load() || sandboxBeingChanged.Load() {
+		if busy || stoppedOnPurpose.Load() || sandboxBeingChanged.Load() || sandboxGone.Load() {
 			return ""
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), statusWithin)

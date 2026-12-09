@@ -203,6 +203,7 @@ func (a *companionAdmin) do(ctx context.Context, action companion.AdminAction) (
 		pageChecksAfterRestart.Store(true)
 	}
 	if companion.TakesTheSandboxAway(action.Kind) {
+		sandboxGone.Store(false)
 		sandboxBeingChanged.Store(true)
 		defer sandboxBeingChanged.Store(false)
 		// The last check of its agent was of the sandbox as it was: the card reads it afresh, and its start-up checks again.
@@ -294,6 +295,10 @@ func (a *companionAdmin) rebuild(ctx context.Context, prepare func() error) erro
 func (a *companionAdmin) settle() {
 	if sbxrun.Reachable(context.Background(), a.name) {
 		hold.release()
+		return
+	}
+	if there, err := sandboxExists(a.name); err == nil && !there {
+		sandboxGone.Store(true)
 	}
 }
 
