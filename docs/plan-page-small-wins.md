@@ -1,6 +1,6 @@
 # Small wins on the page (next branch, agreed 2026-12-09)
 
-Two small changes the user wants in the next branch, beside the Review tab's large diffs (`docs/plan-review-tab-enhancements.md`) and image
+Three small changes the user wants in the next branch, beside the Review tab's large diffs (`docs/plan-review-tab-enhancements.md`) and image
 and SVG previews (`docs/plan-media-previews.md`).
 
 ## 1. Try again, when sbx fails to make a sandbox twice
@@ -22,3 +22,16 @@ branch checked out in its folder, beside its path.
 - A folder that isn't a repository, or is on a detached HEAD, says so (or shows nothing, if that reads better); a folder that's gone already
   says so on the row.
 - Cheap enough for many rows: read once per page load, and again on the page's refresh, not per poll.
+
+## 3. The Review tab's comments pane closes on a click outside it
+
+The speech-bubble button slides a pane of every comment in over the diff; today it stays until that button is pressed again. The user wants
+it to close when they click anywhere outside it (asked 2026-12-09, beside the large-diffs work on the same tab).
+
+- A click outside the pane closes it; one inside it (a card, its filters, its order) doesn't. Clicking a card goes to that comment as it does
+  now.
+- The button that opens it still toggles it: a click on the button isn't taken as a click outside, which would close it and open it again.
+- Escape closes it too, if it doesn't already, so it works from the keyboard; focus goes back to the button.
+- A drag that starts inside and ends outside (selecting a card's text) doesn't close it.
+- Tests (jsdom): outside closes, inside doesn't, the button toggles once, Escape closes and returns focus.
+
