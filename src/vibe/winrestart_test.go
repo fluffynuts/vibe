@@ -24,6 +24,11 @@ func TestARestartPendingIsWarnedOfAndTheStartGoesOn(t *testing.T) {
 	if !strings.Contains(said, "WARNING") || !strings.Contains(said, "restart pending") || !strings.Contains(said, "anyway") || !strings.Contains(said, "Fast Startup") {
 		t.Errorf("said %q", said)
 	}
+	// Windows doesn't say what the restart is for (an update, often): the warning says so, and doesn't claim it is for the
+	// hypervisor features, which on a machine whose features have long been on was a false alarm at every start (review #206).
+	if !strings.Contains(said, "doesn't say what for") || !strings.Contains(said, "If it is for the hypervisor features") || strings.Contains(said, "until Windows has restarted for the hypervisor features") {
+		t.Errorf("claims more than Windows says: %q", said)
+	}
 	rebootDueIs(t, false)
 	if said := notesOf(warnIfRebootDue); len(said) != 0 {
 		t.Errorf("said %q with no restart pending", said)

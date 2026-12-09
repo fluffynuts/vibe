@@ -13,10 +13,11 @@ var rebootDue = windowsRebootDue
 
 // warnIfRebootDue warns, before a sandbox's VM starts, that Windows has a restart pending, and lets the start go on: the
 // hypervisor features need one once switched on, and a start before it failed on sbx's hypervisor error, which doesn't say why
-// (a Windows VM, 2026-12-09); but it may be for something else (an update), so nothing is refused for it.
+// (a Windows VM, 2026-12-09); but it may be for something else (an update), so nothing is refused for it, and the warning says
+// it may be, rather than claim the features: that was a false alarm at every start on a machine whose features were long on.
 func warnIfRebootDue() {
 	if rebootDue() {
-		noteWarning("WARNING: Windows has a restart pending, and sbx can't start a sandbox until Windows has restarted for the hypervisor features it needs: starting anyway; if it fails, restart Windows (" + fullRestart + ")")
+		noteWarning("WARNING: Windows has a restart pending (it doesn't say what for). If it is for the hypervisor features sbx needs, sbx can't start a sandbox until Windows has restarted: starting anyway; if it fails, restart Windows (" + fullRestart + ")")
 	}
 }
 
