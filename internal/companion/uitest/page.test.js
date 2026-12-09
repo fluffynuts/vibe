@@ -2650,6 +2650,49 @@ test('the comments button opens a pane of every thread over the diff, and closes
   } finally { p.close() }
 })
 
+// press is a click as a pointer makes it: pressed down on from, let go on to (a drag, when they differ), the click going to what
+// holds both.
+function press(p, from, to = from) {
+  from.dispatchEvent(new p.window.MouseEvent('pointerdown', { bubbles: true }))
+  let common = from
+  while (!common.contains(to)) common = common.parentNode
+  common.dispatchEvent(new p.window.MouseEvent('click', { bubbles: true }))
+}
+
+test('a click outside the comments pane closes it; one inside it, or a drag from inside to out, does not', async () => {
+  const p = await reviewPage({ review: overlaid, diff: twoFiles })
+  try {
+    await p.click('tab-review')
+    const pane = p.$('review-comments')
+    const outside = p.$('review-files').querySelector('.review-file header')
+    await p.click('review-comments-open')
+    press(p, pane.querySelector('[data-filter="open"]'))
+    press(p, p.$('review-comments-list'))
+    assert.equal(pane.classList.contains('open'), true, 'a click inside')
+    press(p, p.$('review-comments-list').querySelector('.comment-card-said'), outside)
+    assert.equal(pane.classList.contains('open'), true, 'a drag from inside to out, as in selecting a card’s words')
+    press(p, outside)
+    assert.equal(pane.classList.contains('open'), false, 'a click outside')
+    press(p, p.$('review-comments-open'))
+    assert.equal(pane.classList.contains('open'), true, 'the button opens it, once')
+    press(p, p.$('review-comments-open'))
+    assert.equal(pane.classList.contains('open'), false, 'and closes it, once')
+  } finally { p.close() }
+})
+
+test('Escape closes the comments pane and puts you back on its button', async () => {
+  const p = await reviewPage({ review: overlaid, diff: twoFiles })
+  try {
+    await p.click('tab-review')
+    await p.click('review-comments-open')
+    const card = p.$('review-comments-list').querySelector('.comment-card')
+    assert.equal(p.window.document.activeElement, card)
+    card.dispatchEvent(new p.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    assert.equal(p.$('review-comments').classList.contains('open'), false)
+    assert.equal(p.window.document.activeElement, p.$('review-comments-open'))
+  } finally { p.close() }
+})
+
 // The review is polled every couple of seconds, and drew the pane's cards afresh each time: the card a user had begun to select
 // text in, or was hovering, or had focused, was replaced under them. Cards are only drawn again when what they say has changed.
 test('a review drawn again with nothing new in the cards leaves the pane’s cards as they are, the very same elements', async () => {

@@ -84,3 +84,22 @@ test("a long note on the review bar is cut on one line, and doesn't widen the ta
     assert.ok(m.noteHeight < m.lineHeight * 1.5, `the note is ${m.noteHeight}px high: it should be one line`)
   } finally { await page.close() }
 })
+
+// Selecting a card's words and letting go past the pane's edge is a click on what holds both, outside the pane: it doesn't close
+// it. A click outside does.
+test('a drag from a card to outside the pane leaves it open; a click outside closes it', async () => {
+  const page = await commentsPane()
+  try {
+    const open = () => page.locator('#review-comments').evaluate((el) => el.classList.contains('open'))
+    const said = await page.locator('#review-comments-list .comment-card-said').first().boundingBox()
+    const pane = await page.locator('#review-comments').boundingBox()
+    assert.ok(pane.x > 100, `the pane starts at ${pane.x}: there is no room left of it to click outside`)
+    await page.mouse.move(said.x + 5, said.y + said.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(pane.x - 50, said.y + said.height / 2, { steps: 5 })
+    await page.mouse.up()
+    assert.equal(await open(), true, 'a drag from inside to out')
+    await page.mouse.click(pane.x - 50, pane.y + 200)
+    assert.equal(await open(), false, 'a click outside')
+  } finally { await page.close() }
+})

@@ -1962,6 +1962,16 @@
     document.addEventListener('keydown', (ev) => {
       if (ev.key === 'Escape' && reviewView.pane.open && !typingInto(ev.target)) openCommentsPane(false)
     })
+    // A click outside the pane closes it, but not one pressed down inside it and let go outside (selecting a card's words), nor
+    // one on its button, which toggles it itself. Caught on the way down, before a click's own handler can redraw what it hit.
+    const ownsIt = (node) => pane.contains(node) || $('review-comments-open').contains(node)
+    let pressedInside = false
+    document.addEventListener('pointerdown', (ev) => { pressedInside = ownsIt(ev.target) }, true)
+    document.addEventListener('click', (ev) => {
+      const fromInside = pressedInside
+      pressedInside = false
+      if (reviewView.pane.open && !fromInside && !ownsIt(ev.target)) openCommentsPane(false)
+    }, true)
   }
 
   // REVIEW_ORDER keeps, per browser, the order the comment arrows go in.
