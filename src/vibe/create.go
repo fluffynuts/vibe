@@ -298,20 +298,22 @@ func createSandbox(ctx context.Context, lay layout.Layout, name, target, profile
 	if output == nil && sbxMayAsk && canAskOnTerminal() {
 		readyToCreate()
 	}
-	if err := sbxrun.Create(ctx, sbxrun.CreateOpts{
-		Name:    name,
-		KitDir:  kitDir,
-		Memory:  memSize,
-		CPUs:    cpus,
-		Publish: publishArgs,
-		Env:     env,
-		Agent:   agent,
-		Target:  target,
-		Mounts:  mounts,
-		NoInput: !sbxMayAsk,
-		Output:  output,
-		// A page's log would otherwise be silent for as long as the build takes (minutes, with Playwright or .NET).
-		StillWorking: stillWorking(output, name),
+	if err := createOnceMore(ctx, name, func() error {
+		return sbxrun.Create(ctx, sbxrun.CreateOpts{
+			Name:    name,
+			KitDir:  kitDir,
+			Memory:  memSize,
+			CPUs:    cpus,
+			Publish: publishArgs,
+			Env:     env,
+			Agent:   agent,
+			Target:  target,
+			Mounts:  mounts,
+			NoInput: !sbxMayAsk,
+			Output:  output,
+			// A page's log would otherwise be silent for as long as the build takes (minutes, with Playwright or .NET).
+			StillWorking: stillWorking(output, name),
+		})
 	}); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
