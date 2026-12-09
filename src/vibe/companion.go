@@ -791,7 +791,7 @@ func startFailure(err error) string {
 	if errors.As(err, &signedOut) {
 		return "sbx is signed out of Docker. Sign in from the Admin tab" + signedOut.Hint() + " (or run: sbx login)" + signedOut.LastResortNote()
 	}
-	return err.Error() + " (what sbx printed is in " + wakeLogFile() + ")"
+	return err.Error() + " (what sbx printed is in " + wakeLogFile() + ")" + rebootAdvice()
 }
 
 // startSandboxForPage starts sandbox name for the page. A variable for

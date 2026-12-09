@@ -1,86 +1,30 @@
 package main
 
 import (
-	"errors"
-	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
-	"time"
 	"unicode/utf8"
 
-	"vibe/internal/fscopy"
 	"vibe/internal/winfeatures"
 )
 
-// windowsRestartMarker, under ~/.vibe, holds when vibe switched on the Windows features sbx's VMs need while Windows had yet to
-// restart for them: until it has, anything that would start a VM says to restart it (see restartStillPending).
-const windowsRestartMarker = ".windows-restart-pending"
+// rebootDue is windowsRebootDue, apart for tests: whether Windows has a restart pending, for anything (it can't say what for).
+var rebootDue = windowsRebootDue
 
-func pendingRestartPath(vibeHome string) string { return filepath.Join(vibeHome, windowsRestartMarker) }
-func featuresEnabledPath(vibeHome string) string {
-	return filepath.Join(vibeHome, windowsFeaturesMarker)
+// warnIfRebootDue warns, before a sandbox's VM starts, that Windows has a restart pending, and lets the start go on: the
+// hypervisor features need one once switched on, and a start before it failed on sbx's hypervisor error, which doesn't say why
+// (a Windows VM, 2026-12-09); but it may be for something else (an update), so nothing is refused for it.
+func warnIfRebootDue() {
+	if rebootDue() {
+		noteWarning("WARNING: Windows has a restart pending, and sbx can't start a sandbox until Windows has restarted for the hypervisor features it needs: starting anyway; if it fails, restart Windows")
+	}
 }
 
-// noteRestartPending records that the features were switched on at when, and need Windows restarted.
-func noteRestartPending(vibeHome string, when time.Time) {
-	fscopy.WriteWhole(pendingRestartPath(vibeHome), []byte(when.UTC().Format(time.RFC3339)+"\n"))
-}
-
-// errRestartDue is a refusal to start a VM while Windows has yet to restart for the features vibe switched on: one a person
-// at a terminal may start past (see startAnyway).
-var errRestartDue = errors.New("restart due")
-
-// startAnyway is err, a VM check's refusal, unless it is a restart due and the user, asked (ask nil: no one to ask), says to
-// start anyway: Windows' word can be wrong too, and vibe shouldn't strand anyone on it. A sandbox that starts then clears the
-// note (sandboxStartedSoFeaturesWork). Any other reason a VM can't start isn't asked about.
-func startAnyway(err error, ask func(question string) bool) error {
-	if !errors.Is(err, errRestartDue) || ask == nil {
-		return err
+// rebootAdvice is what a sandbox's start or create that failed adds while Windows has a restart pending, "" otherwise.
+func rebootAdvice() string {
+	if rebootDue() {
+		return " — Windows has a restart pending: restart it, then try again"
 	}
-	if !ask("Windows says it still has to restart for the features sbx needs. Start anyway (if it can't, restart Windows)?") {
-		return err
-	}
-	note("starting anyway: if sbx can't start its VM, restart Windows and try again")
-	return nil
-}
-
-// vmCheckOrAsk is vmCheck for a start on a terminal, whose user may start past a restart due.
-func vmCheckOrAsk() error {
-	var ask func(string) bool
-	if interactive() {
-		ask = func(q string) bool { return confirmDefault(false, false, q) }
-	}
-	return startAnyway(vmCheck(), ask)
-}
-
-// sandboxStartedSoFeaturesWork is called when a sandbox has started: the features its VM needs work, however it came to start
-// (the user starting past a restart due, say), so a note of a restart due is out of date.
-func sandboxStartedSoFeaturesWork(vibeHome string) {
-	if _, err := os.Stat(pendingRestartPath(vibeHome)); err != nil {
-		return
-	}
-	os.Remove(pendingRestartPath(vibeHome))
-	fscopy.WriteWholeMode(featuresEnabledPath(vibeHome), nil, 0o644)
-}
-
-// restartStillPending says to restart Windows when vibe switched the features on and Windows still has a restart due for them
-// (rebootDue, Windows' own word: see windowsRebootDue): sbx's VM would fail to start on a hypervisor error, which doesn't say
-// why (a Windows VM, 2026-12-09). Not a comparison of times: that VM's clock was 10 hours out when the features went on, and
-// once it was set right every boot looked older than them. A restart due for something else (an update) isn't vibe's to
-// stop a sandbox for, so only vibe's own note leads here. Once no restart is due, the note goes and the features are recorded
-// as on.
-func restartStillPending(vibeHome string, rebootDue bool) error {
-	if _, err := os.Stat(pendingRestartPath(vibeHome)); err != nil {
-		return nil
-	}
-	if rebootDue {
-		return fmt.Errorf("%w: Windows hasn't restarted since vibe switched on %s, and sbx can't start a sandbox until it has: restart Windows, then try again "+
-			"(should it have restarted already, start from a terminal and answer yes to starting anyway, or delete %s)",
-			errRestartDue, strings.Join(winfeatures.Required, " and "), pendingRestartPath(vibeHome))
-	}
-	sandboxStartedSoFeaturesWork(vibeHome)
-	return nil
+	return ""
 }
 
 // remindToRestart ends --install, when the features it switched on need Windows restarted, by saying so again, in a red

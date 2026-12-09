@@ -1,39 +1,53 @@
 package main
 
 import (
+	"context"
 	"errors"
-	"os"
 	"strings"
 	"testing"
-	"time"
 )
 
-// Switching the hypervisor features on needs Windows restarted before sbx can start a VM. The warning was said part-way
-// through --install, then scrolled away under sbx's own install, and the sandbox's start failed later on a hypervisor error
-// (a Windows VM, 2026-12-09). Until Windows has restarted, anything that starts a VM says to restart it. Whether it has is
-// Windows' own word (a restart due for its components), not a time: the VM's clock was 10 hours out when the features were
-// switched on, and once set right every boot looked older than them, so the check refused after a restart.
-func TestAVMIsNotStartedUntilWindowsRestartsAfterTheFeaturesWereEnabled(t *testing.T) {
-	home := t.TempDir()
-	noteRestartPending(home, time.Date(2026, 12, 9, 22, 45, 0, 0, time.Local))
-	if err := restartStillPending(home, true); err == nil || !strings.Contains(err.Error(), "restart Windows") {
-		t.Fatalf("with a restart still due: %v", err)
+// rebootDueIs stands in for Windows saying whether it has a restart pending.
+func rebootDueIs(t *testing.T, due bool) {
+	t.Helper()
+	old := rebootDue
+	t.Cleanup(func() { rebootDue = old })
+	rebootDue = func() bool { return due }
+}
+
+// A sandbox's VM needs the hypervisor features, which need Windows restarted once switched on; a start before that failed on
+// sbx's hypervisor error, which doesn't say why (a Windows VM, 2026-12-09). Windows' word for a restart pending (for anything:
+// it can't say what for) is warned of before a VM starts, and the start goes on: it may be for something else.
+func TestARestartPendingIsWarnedOfAndTheStartGoesOn(t *testing.T) {
+	rebootDueIs(t, true)
+	said := strings.Join(notesOf(warnIfRebootDue), "\n")
+	if !strings.Contains(said, "WARNING") || !strings.Contains(said, "restart pending") || !strings.Contains(said, "anyway") {
+		t.Errorf("said %q", said)
 	}
-	if err := restartStillPending(home, false); err != nil {
-		t.Fatalf("restarted: %v", err)
-	}
-	if _, err := os.Stat(pendingRestartPath(home)); !os.IsNotExist(err) {
-		t.Error("the note of a restart due is kept after the restart")
-	}
-	if _, err := os.Stat(featuresEnabledPath(home)); err != nil {
-		t.Errorf("the features aren't recorded as on after the restart: %v", err)
+	rebootDueIs(t, false)
+	if said := notesOf(warnIfRebootDue); len(said) != 0 {
+		t.Errorf("said %q with no restart pending", said)
 	}
 }
 
-// A restart Windows has due for something else (an update) doesn't stop a sandbox: only one for the features vibe switched on.
-func TestARestartDueForSomethingElseSaysNothing(t *testing.T) {
-	if err := restartStillPending(t.TempDir(), true); err != nil {
-		t.Fatal(err)
+// A start that then fails says again to restart, when one is pending; otherwise nothing more.
+func TestAFailedStartSaysToRestartWhenARestartIsPending(t *testing.T) {
+	rebootDueIs(t, true)
+	if got := rebootAdvice(); !strings.Contains(got, "restart pending") || !strings.Contains(got, "restart it") {
+		t.Errorf("got %q", got)
+	}
+	if got := startFailure(errors.New("sbx said no")); !strings.Contains(got, "restart pending") {
+		t.Errorf("a page's start that failed: %q", got)
+	}
+	sbxThere(t, true, nil)
+	create, _ := creates(errors.New("exit status 1"))
+	said := strings.Join(notesOf(func() { createOnceMore(context.Background(), "box", create) }), "\n")
+	if !strings.Contains(said, "restart pending") {
+		t.Errorf("a create that failed said:\n%s", said)
+	}
+	rebootDueIs(t, false)
+	if got := rebootAdvice(); got != "" {
+		t.Errorf("got %q with no restart pending", got)
 	}
 }
 
@@ -72,54 +86,4 @@ func TestABannerIsABoxWithItsLinesCentred(t *testing.T) {
 			t.Errorf("%q isn't centred: %d before, %d after", text, left, right)
 		}
 	}
-}
-
-// Windows' word that a restart is due can be wrong too: on a terminal the user is asked whether to start anyway, and told
-// no (or with no one to ask) it stands. Any other reason a VM can't start isn't asked about.
-func TestARestartDueCanBeStartedPastWhenTheUserSaysSo(t *testing.T) {
-	due := restartStillPendingError(t.TempDir())
-	asked := ""
-	if err := startAnyway(due, func(q string) bool { asked = q; return true }); err != nil || !strings.Contains(asked, "anyway") {
-		t.Errorf("told yes: err %v, asked %q", err, asked)
-	}
-	if err := startAnyway(due, func(string) bool { return false }); !errors.Is(err, errRestartDue) {
-		t.Errorf("told no: %v", err)
-	}
-	if err := startAnyway(due, nil); !errors.Is(err, errRestartDue) {
-		t.Errorf("no one to ask: %v", err)
-	}
-	other := errors.New("/dev/kvm is missing")
-	if err := startAnyway(other, func(string) bool { t.Error("asked about another reason"); return true }); err != other {
-		t.Errorf("another reason: %v", err)
-	}
-}
-
-// With no one to ask (a page's action), the refusal says how to get past it: start from a terminal, or delete the note.
-func TestARestartDueSaysHowToStartAnyway(t *testing.T) {
-	home := t.TempDir()
-	err := restartStillPendingError(home)
-	for _, want := range []string{"restart Windows", "anyway", pendingRestartPath(home)} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("doesn't say %q: %v", want, err)
-		}
-	}
-}
-
-// A sandbox that starts shows the features work, however it came to start: the note of a restart due goes.
-func TestASandboxThatStartsClearsTheNoteOfARestartDue(t *testing.T) {
-	home := t.TempDir()
-	noteRestartPending(home, time.Now())
-	sandboxStartedSoFeaturesWork(home)
-	if _, err := os.Stat(pendingRestartPath(home)); !os.IsNotExist(err) {
-		t.Error("the note is kept after a sandbox started")
-	}
-	if _, err := os.Stat(featuresEnabledPath(home)); err != nil {
-		t.Errorf("the features aren't recorded as on: %v", err)
-	}
-}
-
-// restartStillPendingError is the refusal for vibeHome, with a note there and a restart due.
-func restartStillPendingError(vibeHome string) error {
-	noteRestartPending(vibeHome, time.Now())
-	return restartStillPending(vibeHome, true)
 }

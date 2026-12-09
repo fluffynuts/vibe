@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
-	"time"
 
 	"vibe/internal/fscopy"
 	"vibe/internal/layout"
@@ -65,7 +64,6 @@ func ensureWindowsFeatures(lay layout.Layout, force bool) (restartDue bool) {
 		note("WARNING: the Windows features %s are enabled, but Windows must restart before they work.", features)
 		note("WARNING: restart Windows before using vibe or sbx.")
 		note("")
-		noteRestartPending(lay.Home, time.Now())
 		return true
 	default:
 		note("the Windows features %s are enabled", features)

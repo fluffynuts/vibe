@@ -15,7 +15,7 @@ func createOnceMore(ctx context.Context, name string, create func() error) error
 	if err == nil || ctx.Err() != nil {
 		return err
 	}
-	note("sbx couldn't create sandbox '%s'%s: the error above is sbx's own", name, createFailureCause(err))
+	note("sbx couldn't create sandbox '%s'%s: the error above is sbx's own%s", name, createFailureCause(err), rebootAdvice())
 	if there, existsErr := sandboxExists(name); existsErr != nil || there {
 		return err
 	}
@@ -23,7 +23,7 @@ func createOnceMore(ctx context.Context, name string, create func() error) error
 	if err = create(); err == nil || ctx.Err() != nil {
 		return err
 	}
-	note("sbx failed again creating sandbox '%s'%s", name, createFailureCause(err))
+	note("sbx failed again creating sandbox '%s'%s%s", name, createFailureCause(err), rebootAdvice())
 	return err
 }
 

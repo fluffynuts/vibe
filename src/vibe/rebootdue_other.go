@@ -2,5 +2,5 @@
 
 package main
 
-// windowsRebootDue is only asked on Windows (see windowsRestartCheck).
+// windowsRebootDue is false off Windows, which alone has restarts pending for its features (see warnIfRebootDue).
 func windowsRebootDue() bool { return false }
