@@ -326,7 +326,7 @@ func createSandbox(ctx context.Context, lay layout.Layout, name, target, profile
 			note("  the kit sbx was given is kept for a look: %s", filepath.Join(kept, "spec.yaml"))
 			note("  only the latest is kept for '%s'; it goes when the sandbox is next made, and you can delete it yourself once vibe is up", name)
 		}
-		return err
+		return endWithBannerIfRestartPending(err)
 	}
 	forgetFailedKit(name)
 

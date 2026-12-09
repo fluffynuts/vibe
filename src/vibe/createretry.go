@@ -16,8 +16,8 @@ func createOnceMore(ctx context.Context, name string, create func() error) error
 		return err
 	}
 	note("sbx couldn't create sandbox '%s'%s: the error above is sbx's own%s", name, createFailureCause(err), rebootAdvice())
-	// With a restart pending a second try fails the same way, a screenful more to scroll past the banner.
-	if sayIfRestartPending() {
+	// With a restart pending a second try fails the same way, a screenful more to scroll past (the caller ends with the banner).
+	if rebootDue() {
 		return err
 	}
 	if there, existsErr := sandboxExists(name); existsErr != nil || there {
@@ -28,7 +28,6 @@ func createOnceMore(ctx context.Context, name string, create func() error) error
 		return err
 	}
 	note("sbx failed again creating sandbox '%s'%s%s", name, createFailureCause(err), rebootAdvice())
-	sayIfRestartPending()
 	return err
 }
 

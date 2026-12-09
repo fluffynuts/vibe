@@ -227,7 +227,9 @@ func main() {
 	termtitle.Restore()
 	session.Release()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "vibe: %s\n", err)
+		if said := errorToSay(err); said != "" {
+			fmt.Fprintf(os.Stderr, "vibe: %s\n", said)
+		}
 		os.Exit(1)
 	}
 }

@@ -88,22 +88,37 @@ func TestABannerIsABoxWithItsLinesCentred(t *testing.T) {
 	}
 }
 
-// A create that fails while Windows has a restart pending isn't tried again (it would fail the same way, a screenful more to
-// scroll past), and ends with the banner: the line saying to restart was lost among sbx's own (a Windows VM, 2026-12-09).
-func TestACreateThatFailsWithARestartPendingEndsWithTheBannerAndNoRetry(t *testing.T) {
+// A create that fails while Windows has a restart pending isn't tried again: it would fail the same way, a screenful more to
+// scroll past.
+func TestACreateThatFailsWithARestartPendingIsNotTriedAgain(t *testing.T) {
 	rebootDueIs(t, true)
 	sbxThere(t, false, nil)
 	create, calls := creates(errors.New("the Windows Hypervisor Platform is unavailable"), nil)
 	var err error
-	said := notesOf(func() { err = createOnceMore(context.Background(), "box", create) })
-	if err == nil || *calls != 1 {
-		t.Fatalf("err %v, calls %d: want one try, failed", err, *calls)
+	said := strings.Join(notesOf(func() { err = createOnceMore(context.Background(), "box", create) }), "\n")
+	if err == nil || *calls != 1 || strings.Contains(said, "trying once more") {
+		t.Fatalf("err %v, calls %d, said:\n%s", err, *calls, said)
 	}
-	all := strings.Join(said, "\n")
-	if strings.Contains(all, "trying once more") || !strings.Contains(all, "=====") || !strings.Contains(said[len(said)-1], "=====") {
-		t.Errorf("want the banner last, and no retry:\n%s", all)
+}
+
+// A failure ended by the banner is the last thing said: the banner sat above the kept kit's lines and vibe's own "exit status
+// 1" (a Windows VM, 2026-12-09). It is said, and the error that follows is said already, so vibe exits failing without it.
+func TestAFailureEndedByTheBannerIsTheLastThingSaid(t *testing.T) {
+	rebootDueIs(t, true)
+	err := errors.New("exit status 1")
+	var ended error
+	said := notesOf(func() { ended = endWithBannerIfRestartPending(err) })
+	if !strings.Contains(said[len(said)-1], "=====") {
+		t.Errorf("the banner isn't last: %q", said)
 	}
-	if !strings.Contains(all, "Restart Windows") {
-		t.Errorf("the banner doesn't say to restart:\n%s", all)
+	if !errors.Is(ended, err) || errorToSay(ended) != "" {
+		t.Errorf("ended %v, said on exit %q", ended, errorToSay(ended))
+	}
+	if errorToSay(err) != "exit status 1" {
+		t.Errorf("an error not yet said: %q", errorToSay(err))
+	}
+	rebootDueIs(t, false)
+	if got := endWithBannerIfRestartPending(err); got != err {
+		t.Errorf("no restart pending: %v", got)
 	}
 }

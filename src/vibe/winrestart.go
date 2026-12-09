@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"strings"
 	"unicode/utf8"
 
@@ -27,14 +28,30 @@ func rebootAdvice() string {
 	return ""
 }
 
-// sayIfRestartPending ends a sandbox's start or create that failed, while Windows has a restart pending, with the banner saying
-// to restart it, and says whether it did: a line saying so was lost among sbx's own (a Windows VM, 2026-12-09).
-func sayIfRestartPending() bool {
-	if !rebootDue() {
-		return false
+// endWithBannerIfRestartPending ends err, a sandbox's start or create that failed, while Windows has a restart pending, with the
+// banner saying to restart it, as the last thing said: a line saying so was lost among sbx's own, and the banner sat above the
+// kept kit's lines and vibe's own "exit status 1" (a Windows VM, 2026-12-09). err comes back marked as said already (see
+// errorToSay), so vibe exits failing without saying it after the banner; its words still reach a page's log.
+func endWithBannerIfRestartPending(err error) error {
+	if err == nil || !rebootDue() {
+		return err
 	}
 	sayBanner("WARNING", "sbx couldn't start the sandbox: Windows has a restart pending", "Restart Windows, then try again")
-	return true
+	return saidAlready{err}
+}
+
+// saidAlready is an error whose cause has been said, in full, before vibe exits.
+type saidAlready struct{ error }
+
+func (s saidAlready) Unwrap() error { return s.error }
+
+// errorToSay is what vibe says of err as it exits failing: "" for one said already.
+func errorToSay(err error) string {
+	var said saidAlready
+	if errors.As(err, &said) {
+		return ""
+	}
+	return err.Error()
 }
 
 // sayBanner says lines in a red banner (see banner), with a blank line either side.

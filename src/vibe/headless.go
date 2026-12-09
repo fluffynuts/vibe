@@ -62,8 +62,7 @@ func headless(lay layout.Layout, args cliargs.Args, name string) error {
 		if why != "" {
 			note("  sbx said: %s", why)
 		}
-		sayIfRestartPending()
-		return fmt.Errorf("sandbox '%s' didn't start — 'sbx ls' says what state it is in%s", name, rebootAdvice())
+		return endWithBannerIfRestartPending(fmt.Errorf("sandbox '%s' didn't start — 'sbx ls' says what state it is in%s", name, rebootAdvice()))
 	}
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
