@@ -464,6 +464,24 @@ test('a check after a restart that finds no sign-in says so, not that Anthropic 
   } finally { p.close() }
 })
 
+// A sandbox can still fail after the restart a sign-in leads to, in a way that isn't a refusal (the VM, 2026-12-09: a sandbox
+// made under a sign-in, then a key, then a sign-in again: "couldn't verify your sign-in" after the restart, mended only by a
+// rebuild, as in every such run that day). It said Check now tries again, which only failed again: a rebuild is offered now.
+test('a check that still fails after a restart, not refused, offers a rebuild, saying what it found', async () => {
+  const failed = { state: 'failed', detail: "Claude Code couldn't verify your sign-in with Anthropic yet" }
+  const p = await signingInThen({ restart: (body) => ({ restarting: true, rebuild: !!body.rebuild }), found: [failed, failed, { state: 'works' }] })
+  try {
+    const said = p.$('signin-status').textContent
+    assert.doesNotMatch(said, /still refuses/)
+    assert.match(said, /couldn't verify your sign-in/)
+    const now = p.button('Rebuild now', p.$('signin-status'))
+    assert.ok(now, 'no Rebuild now after a restart that did not do')
+    now.click()
+    await p.settle()
+    assert.deepEqual(p.host.restarts, [{ signedIn: true }, { signedIn: true, rebuild: true }])
+  } finally { p.close() }
+})
+
 // A check under way (Check now's, or the start-up's) keeps Check now off: the card read the poll starts on seeing "checking"
 // no longer turns it back on, and isn't made at all for "checking", which says nothing new of sbx (review #187).
 test('while a check runs, Check now stays off, and the poll reads the card no more', async () => {

@@ -4375,20 +4375,24 @@
     if (trial.state === 'works') {
       toast(what === 'rebuild' ? 'The sandbox was rebuilt, and the agent answers.' : 'The sandbox restarted, and the agent answers.')
       if (how.signedIn) signedInGoOn()
-    } else if (trial.state !== 'refused') {
-      // Only a refusal is Anthropic's: no sign-in, or a check that couldn't tell, is said as what it is.
-      signInProblem('After the ' + what + ', ' + (trial.state === 'signed-out'
-        ? "the agent isn't signed in: sign in again."
-        : "the check of the agent couldn't tell" + (trial.detail ? ' (' + trial.detail + ')' : '') + ': Check now tries again.'))
+    } else if (trial.state === 'signed-out') {
+      signInProblem('After the ' + what + ", the agent isn't signed in: sign in again.")
     } else if (what === 'restart') {
+      // Only a refusal is Anthropic's: any other failure is said as what it is. Either way a restart that didn't do is
+      // followed by a rebuild, the only thing seen to mend a sandbox still failing after a sign-in.
+      const found = trial.state === 'refused'
+        ? 'Anthropic still refuses the agent after a restart.'
+        : 'After the restart, the check of the agent still fails' + (trial.detail ? ' (' + trial.detail + ')' : '') + '.'
       const status = $('signin-status')
       status.replaceChildren(
-        el('span', { text: 'Anthropic still refuses the agent after a restart. Rebuilding the sandbox gives it the credential sbx holds now (a minute or two; the agent\'s memories are kept). If sbx holds an API key, set a working one, or remove it with `sbx secret rm anthropic -f` and sign in. ' }),
+        el('span', { text: found + ' Rebuilding the sandbox gives it the credential sbx holds now (a minute or two; the agent\'s memories are kept). If sbx holds an API key, set a working one, or remove it with `sbx secret rm anthropic -f` and sign in.' }),
         offerBar(el('button', { type: 'button', text: 'Rebuild now', onclick: () => restartForSignIn({ signedIn: how.signedIn, rebuild: true }) })))
       status.hidden = false
       offeringBelowTheCard()
-    } else {
+    } else if (trial.state === 'refused') {
       signInProblem('Anthropic still refuses the agent after a rebuild. If sbx holds an API key, set a working one, or remove it with `sbx secret rm anthropic -f` and sign in, then Check now.')
+    } else {
+      signInProblem('After the rebuild, the check of the agent still fails' + (trial.detail ? ' (' + trial.detail + ')' : '') + ': sign in again from the card, or Check now to try again.')
     }
   }
 
