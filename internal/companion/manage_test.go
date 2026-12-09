@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"vibe/internal/folderbranch"
 )
 
 // fakeManager is the vibe side of the Profiles tab: it refuses to plan for
@@ -21,6 +23,8 @@ type fakeManager struct {
 	release chan struct{}
 	asked   int
 	done    []ManageAction
+	// branchesAsked counts the reads of the folders' branches, which aren't part of taking stock.
+	branchesAsked int
 }
 
 func (f *fakeManager) Inventory() ManageInventory {
@@ -59,6 +63,13 @@ func (f *fakeManager) CanDo(action ManageAction) error {
 		return errors.New(action.ID + " can't be rebuilt: a vibe is attached to it")
 	}
 	return nil
+}
+
+func (f *fakeManager) Branches() (map[string]folderbranch.Branch, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.branchesAsked++
+	return map[string]folderbranch.Branch{"sandbox:box": {Name: "feat/x"}, "sandbox:old": {Gone: true}}, nil
 }
 
 func (f *fakeManager) Do(ctx context.Context, action ManageAction, log func(string)) error {
@@ -248,5 +259,29 @@ func TestAnActionThatCantBeDoneSaysWhyAndNeverStarts(t *testing.T) {
 	}
 	if r := managePoll(t, s); r.Job != nil || len(f.done) != 0 {
 		t.Errorf("job = %+v, done = %+v", r.Job, f.done)
+	}
+}
+
+// The branch each sandbox's folder has checked out is read apart from taking stock, which every tab showing the page asks for
+// every few seconds: the page asks for the branches when it shows the tab, not on every poll.
+func TestTheFoldersBranchesAreReadApartFromTakingStock(t *testing.T) {
+	f := &fakeManager{}
+	s := New(Config{Sandbox: "box", Token: token, Port: testPort, Manage: f})
+	managePoll(t, s)
+	if f.branchesAsked != 0 {
+		t.Errorf("taking stock read the branches %d times", f.branchesAsked)
+	}
+	rec := do(t, s, req{path: "/api/manage/branches", headers: authed(nil)})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/manage/branches: %d %s", rec.Code, rec.Body)
+	}
+	var body struct {
+		Branches map[string]folderbranch.Branch `json:"branches"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Branches["sandbox:box"].Name != "feat/x" || !body.Branches["sandbox:old"].Gone {
+		t.Errorf("branches = %+v", body.Branches)
 	}
 }

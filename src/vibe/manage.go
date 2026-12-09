@@ -13,6 +13,7 @@ import (
 	"vibe/internal/backup"
 	"vibe/internal/browser"
 	"vibe/internal/companion"
+	"vibe/internal/folderbranch"
 	"vibe/internal/layout"
 	agentmem "vibe/internal/memory"
 	"vibe/internal/pathresolve"
@@ -368,6 +369,19 @@ func (m *companionManager) takeStock() (inventory, error) {
 		err = fmt.Errorf("sbx didn't answer within %s, so what it has is unknown — 'sbx ls' in a terminal shows whether sbx itself is stuck", statusWithin)
 	}
 	return inv, err
+}
+
+// Branches is what each sandbox's folder has checked out, from vibe's records alone: no sbx, which can be slow.
+func (m *companionManager) Branches() (map[string]folderbranch.Branch, error) {
+	insts, err := state.List(m.lay.Home)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]folderbranch.Branch{}
+	for _, inst := range insts {
+		out[pickSandbox+inst.Name] = folderbranch.Of(inst.Target)
+	}
+	return out, nil
 }
 
 func (m *companionManager) Inventory() companion.ManageInventory {

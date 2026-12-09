@@ -1342,6 +1342,8 @@
     if (tab === 'admin' && state.signin) loadSignIn()
     if (tab === 'admin' && state.themes) loadTheme()
     if (tab === 'admin' && state.permissionModeChoice) loadPermissionMode()
+    // The folders' branches are read again on coming to the tab: they change as you work, and aren't read on its poll.
+    if (tab === 'manage') manageView.branchesFor = null
     if (tab === 'review') reviewSeen()
     // A comment asked for, not yet gone to, isn't gone to once you're elsewhere.
     else reviewView.goTo = null
@@ -6625,6 +6627,9 @@
   const MANAGE_STATE = 'vibe-manage-state'
   const manageView = {
     inv: null, key: '', ticked: new Set(), jobLines: -1, busy: false,
+    // branches is what each sandbox's folder has checked out, by its ID (see loadBranches); branchesFor is which sandboxes they
+    // were read for, null to read them again; branchesError is why they couldn't be read.
+    branches: {}, branchesFor: null, branchesError: '',
     filter: sessionGet(MANAGE_FILTER), state: sessionGet(MANAGE_STATE) || 'all',
   }
 
@@ -6691,6 +6696,42 @@
     }
     updateManage()
     renderJob(job, 'manage', manageView)
+    const sandboxes = (inv.profiles || []).flatMap((p) => (p.sandboxes || []).map((s) => s.id)).join(' ')
+    if (!inv.error && sandboxes !== manageView.branchesFor) {
+      manageView.branchesFor = sandboxes
+      loadBranches()
+    }
+  }
+
+  // loadBranches reads what each sandbox's folder has checked out: the host reads every folder for it, so it isn't on the
+  // tab's poll (see renderManage). The rows are drawn again only when what they say changes.
+  async function loadBranches() {
+    let branches = {}
+    let error = ''
+    try {
+      const res = await api('/api/manage/branches')
+      reached(true)
+      if (res.ok) branches = res.body.branches || {}
+      else error = (res.body && res.body.error) || 'HTTP ' + res.status
+    } catch (e) {
+      reached(false)
+      error = 'vibe could not be reached'
+    }
+    if (JSON.stringify([branches, error]) === JSON.stringify([manageView.branches, manageView.branchesError])) return
+    manageView.branches = branches
+    manageView.branchesError = error
+    drawManage()
+  }
+
+  // branchNote is what sandbox s's folder has checked out, for its row: nothing for a folder gone, which its flag says.
+  function branchNote(s) {
+    if (manageView.branchesError) return el('span', { class: 'mgr-branch muted', text: 'branch unknown', title: "Its folder's branch couldn't be read: " + manageView.branchesError })
+    const b = manageView.branches[s.id]
+    if (!b || b.gone) return null
+    if (b.name) return el('code', { class: 'mgr-branch', text: b.name, title: 'The branch checked out in its folder' })
+    if (b.detached) return el('span', { class: 'mgr-branch muted', text: 'detached at ' + b.detached, title: 'Its folder has no branch checked out' })
+    if (b.notRepo) return el('span', { class: 'mgr-branch muted', text: 'not a git repository' })
+    return el('span', { class: 'mgr-branch muted', text: 'branch unknown', title: "Its folder's branch couldn't be read" + (b.error ? ': ' + b.error : '') })
   }
 
   // Flags that say something's gone are trash's tell, so they stand out.
@@ -6797,7 +6838,7 @@
         ...flagPills(p.flags), keptNote(p), el('span', { class: 'spacer' }), ...actionButtons(p, true))
       const sandboxes = (p.sandboxes || []).map((s) => el('li', { class: 'mgr-row' },
         tickBox(s, el('span', {}, el('span', {}, ...marked(s.name), s.own ? ' (this page)' : ''),
-          el('code', { class: 'mgr-folder' }, ...marked(s.folder))), M.coveredBy(inv, manageView.ticked, s.id)),
+          el('code', { class: 'mgr-folder' }, ...marked(s.folder)), branchNote(s)), M.coveredBy(inv, manageView.ticked, s.id)),
         ...flagPills(s.flags), keptNote(s), el('span', { class: 'spacer' }), ...actionButtons(s, false)))
       return el('div', { class: 'mgr-profile' }, head, sandboxes.length ? el('ul', { class: 'mgr-sandboxes' }, ...sandboxes) : null)
     })

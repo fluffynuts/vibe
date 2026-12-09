@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"time"
+
+	"vibe/internal/folderbranch"
 )
 
 // Manager is what the Profiles tab works on: every profile and sandbox on
@@ -14,6 +16,9 @@ type Manager interface {
 	// Inventory takes stock. It may be slow (it asks sbx), but should give
 	// up within seconds, saying why in its Error.
 	Inventory() ManageInventory
+	// Branches is what each sandbox's folder has checked out, by the sandbox's ID: read from vibe's records and the folders,
+	// without sbx, and apart from Inventory, which is polled.
+	Branches() (map[string]folderbranch.Branch, error)
 	// Plan says, line by line, everything deleting what ids pick would
 	// delete, by name and path; or why it can't be deleted.
 	Plan(ids []string) ([]string, error)
@@ -126,6 +131,15 @@ func picked(w http.ResponseWriter, r *http.Request) ([]string, bool) {
 		return nil, false
 	}
 	return body.IDs, true
+}
+
+func (s *Server) manageBranches(w http.ResponseWriter, r *http.Request) {
+	branches, err := s.cfg.Manage.Branches()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"branches": branches})
 }
 
 func (s *Server) managePlan(w http.ResponseWriter, r *http.Request) {

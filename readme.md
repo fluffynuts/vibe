@@ -845,7 +845,9 @@ restarts, as for files). Colours follow the theme, and what is copied is the cod
   terminal, which is the agent's screen then, and prints them when the session ends; the terminal's
   title says when the agent is optimising.
 - **Profiles** — every profile on the machine, with the sandboxes built from it, to clean up what's
-  trash: the same as [`vibe --cleanup`](#usage), with the same flags and the same rules. The filter (`/`
+  trash: the same as [`vibe --cleanup`](#usage), with the same flags and the same rules. Each sandbox's row has its folder
+  and the branch checked out there (or "detached at" a commit, or "not a git repository"), read from the folder's git
+  HEAD by vibe itself (no git, no sbx) when the tab is shown, and again when its sandboxes change. The filter (`/`
   gets to it, Esc clears it) narrows the list to what matches every word typed: names, folders,
   features, and words like `running`, `stopped`, `out of date` or `trash`; a profile whose name matches
   shows all its sandboxes. Selections the filter hides still count, and are listed when deleting. **Select likely

@@ -529,6 +529,7 @@ func (s *Server) apiRoutes() []apiRoute {
 		{"POST /api/activity/summary/retry", s.serving(activityFeature, s.activitySummaryRetry)},
 		{"POST /api/activity/ticket", s.serving(activityTicketFeature, s.activityTicket)},
 		{"GET /api/manage", s.authed(s.managed(s.manageState))},
+		{"GET /api/manage/branches", s.authed(s.managed(s.manageBranches))},
 		{"POST /api/manage/plan", s.serving(manageFeature, s.managePlan)},
 		{"POST /api/manage/delete", s.serving(manageFeature, s.manageDelete)},
 		{"POST /api/manage/do", s.serving(manageFeature, s.manageDo)},
