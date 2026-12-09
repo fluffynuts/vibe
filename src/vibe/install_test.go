@@ -179,7 +179,14 @@ func TestOfferSbxInstallInstallsWithForce(t *testing.T) {
 	for _, onPath := range []bool{true, false} {
 		sbxOnPath = func() bool { return onPath }
 		installs := 0
-		installSbxForOffer = func(bool) error { installs++; return nil }
+		installSbxForOffer = func(force bool) error {
+			installs++
+			// Its own question (for this user, or every user) is answered too: it was still asked (2026-12-09).
+			if !force {
+				t.Error("the install asks its questions, under -f")
+			}
+			return nil
+		}
 		if err := offerSbxInstall(true); err != nil {
 			t.Errorf("sbx on PATH %v: %v", onPath, err)
 		}

@@ -219,7 +219,7 @@ func offerSbxInstall(force bool) error {
 		note("not installing sbx — 'vibe --install-sbx' installs it later")
 		return nil
 	}
-	return installSbxForOffer(false)
+	return installSbxForOffer(force)
 }
 
 // installBinary copies the running executable to ~/.local/bin, creating
