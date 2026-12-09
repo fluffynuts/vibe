@@ -279,6 +279,8 @@ func MSIOutcome(code int) (ok, restart bool, why string) {
 		return false, false, "Windows didn't allow the install — it needs an administrator"
 	case 1638:
 		return false, false, "another version of Docker Sandboxes is already installed"
+	case 1603:
+		return false, false, "the installer stopped with a fatal error (Windows Installer's code 1603)"
 	}
 	return false, false, fmt.Sprintf("msiexec exited with code %d", code)
 }

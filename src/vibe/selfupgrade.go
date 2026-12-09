@@ -341,7 +341,11 @@ func checkSbxUpgrade() (*pendingUpgrade, string, string, error) {
 		changesSbx: true,
 		download: func(dir string) (func() error, error) {
 			note("upgrading Docker SBX %s to %s", installed, tag)
-			return downloadSbxRelease(m, tag, dir, false)
+			install, err := downloadSbxRelease(m, tag, dir, false)
+			if err != nil {
+				return nil, err
+			}
+			return func() error { return sbxNotUpgraded(installed, install()) }, nil
 		},
 	}, fmt.Sprintf("Docker SBX %s is available (you have %s)", tag, installed), installed, nil
 }
@@ -451,4 +455,13 @@ func showSideBySide(leftName, rightName string, left, right []byte) {
 	color := prompt.IsTerminal(os.Stderr)
 	fmt.Fprint(os.Stderr, sidebyside.Render(leftName, rightName, string(left), string(right),
 		prompt.Width(os.Stderr, 120), color))
+}
+
+// sbxNotUpgraded is err, an upgrade of Docker SBX that failed, said as such: it read as one more line of the installer's, and
+// the user went on as if sbx were upgraded (still on v0.55.0, a Windows VM, 2026-12-09).
+func sbxNotUpgraded(installed string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("Docker SBX wasn't upgraded: you still have %s. %w\n  once that is put right, run 'vibe --upgrade' again", installed, err)
 }
