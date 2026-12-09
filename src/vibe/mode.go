@@ -108,6 +108,22 @@ func (w modeWanted) createsFirst() bool {
 		!w.SandboxExists && !w.Rebuilds && !w.Deleting
 }
 
+// noSandboxHereYet is what a favourite headless start says in a folder with no sandbox: one is made, with its questions first.
+const noSandboxHereYet = "there's no sandbox here yet: making it here, then serving the companion page with no terminal"
+
+// colorAlert is what something easily missed that changes what happens next is drawn in: bold bright red.
+const colorAlert = "1;91"
+
+// modeNotice is what the start mode says (says), plain for the page's log, and as the terminal shows it: there being no sandbox
+// here yet in bright red, as it was missed in the notes' own colour and the questions after it read as a setup from scratch; a
+// tip (a flag not needed) as a note.
+func modeNotice(says string) (plain, shown string) {
+	if says == noSandboxHereYet {
+		return says, paint(colorAlert, says)
+	}
+	return says, says
+}
+
 // resolve says whether to start headless, and what the user is to be told,
 // if anything. In order: what was typed; for --restart, the mode of the vibe
 // it ended (so it doesn't have to be typed again); the favourite in the
@@ -131,7 +147,7 @@ func (w modeWanted) resolve() (headless bool, says string) {
 		return w.Ended == modeHeadless, ""
 	case w.Favourite == "headless":
 		if !w.SandboxExists && !w.Rebuilds {
-			return true, "there's no sandbox here yet: making it here, then serving the companion page with no terminal"
+			return true, noSandboxHereYet
 		}
 		return true, ""
 	}
@@ -170,7 +186,7 @@ func startMode(lay layout.Layout, args cliargs.Args, name, target string, ended 
 	}
 	headless, says := want.resolve()
 	if says != "" {
-		note("%s", says)
+		noteAs(modeNotice(says))
 	}
 	return headless, headless && want.createsFirst(), nil
 }
