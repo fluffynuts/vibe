@@ -4439,7 +4439,7 @@
 
   async function restartForSignIn(how) {
     const body = {}
-    for (const k of ['signedIn', 'rebuild', 'anyway']) if (how[k]) body[k] = true
+    for (const k of ['signedIn', 'rebuild', 'anyway', 'again']) if (how[k]) body[k] = true
     let res
     try {
       // The host reads the sandbox's credential mode first, which is an sbx call: given time, as sbx can be slow.
@@ -4476,6 +4476,17 @@
         '. Once it answers again, the Admin tab says what state the sandbox is in, and Check now tries the agent.')
       return
     }
+    if (job && job.error && !job.cancelled && what === 'rebuild' && job.gone) {
+      const status = $('signin-status')
+      if (job.again) status.replaceChildren(el('span', { text: 'The rebuild failed again: ' + job.error + '. ' + lookFurther("the Admin tab's Last action") + ' Rebuild… on the Admin tab tries once more.' }))
+      else {
+        status.replaceChildren(el('span', { text: 'The rebuild failed: ' + job.error + '. ' + NONE_NOW }),
+          offerBar(el('button', { type: 'button', text: 'Try again', onclick: () => restartForSignIn(Object.assign({}, how, { rebuild: true, anyway: true, again: true })) })))
+      }
+      status.hidden = false
+      offeringBelowTheCard()
+      return
+    }
     if (job && (job.error || job.cancelled)) {
       signInProblem('The ' + what + (job.cancelled ? ' was cancelled' : ' failed: ' + job.error) + '. The Admin tab says what state the sandbox is in.')
       return
@@ -4506,6 +4517,13 @@
     }
   }
 
+  // What is said of a rebuild that failed leaving no sandbox (NONE_NOW, offering Try again), and of a Try again that failed too
+  // (lookFurther, its log being where): a create that fails the same way twice (vibe's own retry, then the page's) will again, so no
+  // third is offered.
+  const NONE_NOW = "sbx couldn't make the sandbox, so there is none now. Try again makes it once more from its profile, with the agent's memories (a minute or two)."
+  const lookFurther = (where) => "It isn't offered again, as a create that fails the same way twice is likely to go on failing: " + where +
+    " says what sbx said, and where the kit it was given is kept for a look, and `sbx ls` in a terminal shows what sbx has."
+
   // ADMIN_UNANSWERED_POLLS is how many looks at the job in a row may go unanswered (a minute's) before adminJobDone gives up.
   const ADMIN_UNANSWERED_POLLS = 40
 
@@ -4520,7 +4538,8 @@
         if (res.ok) {
           unanswered = 0
           const job = res.body.job
-          if (!(job && job.running)) return job || null
+          // gone: the sandbox isn't there after it (a rebuild whose create failed), which a Try again is offered for.
+          if (!(job && job.running)) return job ? Object.assign({ gone: !!res.body.status && res.body.status.exists === false }, job) : null
           if (job.warning) signInProblem(job.warning)
         } else unanswered++
       } catch (e) { unanswered++ }
@@ -5361,10 +5380,29 @@
       if (!busy) loadInstructions(true)
     }
     renderJob(job, 'admin', adminView)
+    renderRebuildAgain(job, st)
     renderAdminFeatures(st, busy)
     renderAdminUpgrades(data.upgrades || {}, st.commands || {})
     renderAdminGit(st.gitToken || {})
     renderAdminBackups(st.backups || [], busy)
+  }
+
+  // renderRebuildAgain offers, under a rebuild that failed and left no sandbox, to try it again: once (see NONE_NOW, lookFurther). Drawn only
+  // when the job changes, so a poll doesn't take the button from under a click.
+  function renderRebuildAgain(job, st) {
+    const box = $('admin-job-again')
+    const gone = !!job && !job.running && !!job.error && !job.cancelled && job.kind === 'reinit' && !st.exists
+    box.hidden = !gone
+    const drawn = gone ? job.started + '|' + !!job.again : ''
+    if (drawn === box.dataset.drawn) return
+    box.dataset.drawn = drawn
+    if (!gone) { box.replaceChildren(); return }
+    if (job.again) {
+      box.replaceChildren(el('span', { text: 'It failed again. ' + lookFurther('the log above') + ' Rebuild… tries once more.' }))
+      return
+    }
+    box.replaceChildren(el('span', { text: NONE_NOW + ' ' }),
+      el('button', { type: 'button', text: 'Try again', onclick: () => adminDo('reinit', { again: true }) }))
   }
 
   // renderJob draws the page's one job — an Admin action, or a delete from

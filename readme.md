@@ -1757,7 +1757,9 @@ state:
   rebuild that saved the memories and removed the sandbox, then failed to make the new one (the
   image fetch can fail), says the memories are safe, and the next run makes the sandbox and puts them
   back. A sandbox sbx fails to make is said to be sbx's failure (in plain words where vibe knows sbx's,
-  such as Docker not unpacking the agent's image), and, when sbx left nothing behind, is tried once more. (`vibe --delete` removes the store with the sandbox.)
+  such as Docker not unpacking the agent's image), and, when sbx left nothing behind, is tried once more. A rebuild from the
+  page that fails twice so, leaving no sandbox, offers **Try again** where it says so (the Admin tab's Last action, or below the
+  sign-in card), once: a second failure says where to look further (`sbx ls`, and the kit sbx was given, kept for a look). (`vibe --delete` removes the store with the sandbox.)
 - `running/<pid>.lock` — one per vibe process with a folder open (anything but `--ssh`, `--stop`,
   `--stop-all`, `--list`, `--install` and `--cleanup`), locked for as long as that process lives. A second vibe
   for the same folder warns that one is already running, gives its PID, and offers to exit,

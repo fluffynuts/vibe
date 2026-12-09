@@ -234,3 +234,18 @@ func TestARestartForASignInSaysItIsOne(t *testing.T) {
 		t.Errorf("done %+v: want one action said to be for a sign-in", f.done)
 	}
 }
+
+// The sign-in card's Try again, after its rebuild left no sandbox, is a rebuild said to be that try (see
+// TestARebuildTriedAgainSaysSoAndAFirstOneDoesnt).
+func TestASignInRebuildTriedAgainIsSaidToBe(t *testing.T) {
+	s, f := restartServer()
+	if code, body := send(t, s, "/api/signin/restart", `{"signedIn":true,"anyway":true,"again":true}`); code != http.StatusAccepted || body["rebuild"] != true {
+		t.Fatalf("code %d, body %v", code, body)
+	}
+	restartsDone(t, f)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.done) != 1 || f.done[0].Kind != AdminReInit || !f.done[0].Again || !f.done[0].ForSignIn {
+		t.Errorf("done %+v, want one rebuild for the sign-in, tried again", f.done)
+	}
+}

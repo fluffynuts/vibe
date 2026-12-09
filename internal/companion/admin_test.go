@@ -401,3 +401,24 @@ func TestWhichAdminJobsTakeTheSandboxAway(t *testing.T) {
 		}
 	}
 }
+
+// A rebuild whose create failed twice (vibe's own retry included) leaves no sandbox; the page offers to try again, once: the
+// job says it was that try, so the page offers no other after it, and says how to look further instead.
+func TestARebuildTriedAgainSaysSoAndAFirstOneDoesnt(t *testing.T) {
+	for _, again := range []bool{false, true} {
+		f := &fakeAdmin{err: errors.New("sbx failed again creating sandbox 'box'")}
+		s := adminServer(f, nil)
+		body := `{"kind":"reinit"}`
+		if again {
+			body = `{"kind":"reinit","again":true}`
+		}
+		do(t, s, post("/api/admin/do", body))
+		r := adminDone(t, s)
+		if r.Job.Again != again || r.Job.Error == "" {
+			t.Errorf("%s: job = %+v", body, r.Job)
+		}
+		if len(f.done) != 1 || f.done[0].Again != again {
+			t.Errorf("%s: done = %+v", body, f.done)
+		}
+	}
+}
