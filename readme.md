@@ -65,8 +65,9 @@ On Windows, it also checks that the Windows features sbx needs, `HypervisorPlatf
 rights even to look, so unless vibe is already running as administrator, it asks first and Windows
 asks for admin rights. If it had to enable them, **restart Windows** before using vibe: the install
 ends with a red banner saying so. While Windows has a restart pending (for anything: it can't say what
-for), anything that starts a sandbox warns of it and goes on, and a start or create that fails says
-again to restart Windows. Once they're found on, later installs
+for), anything that starts a sandbox warns of it and goes on, and a start or create that fails ends with
+the banner again. Restart, don't Shut down: with Windows' Fast Startup on (its default), Shut down
+hibernates Windows rather than ending it, and the restart stays pending (`shutdown /s /t 0` is a full one). Once they're found on, later installs
 don't check again.
 On Linux, it checks that `/dev/kvm` exists (if not, the kvm kernel modules aren't loaded, or
 virtualization is off in your BIOS/UEFI) and that you can read and write it. If you can't, it names

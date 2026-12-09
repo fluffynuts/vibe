@@ -16,14 +16,21 @@ var rebootDue = windowsRebootDue
 // (a Windows VM, 2026-12-09); but it may be for something else (an update), so nothing is refused for it.
 func warnIfRebootDue() {
 	if rebootDue() {
-		noteWarning("WARNING: Windows has a restart pending, and sbx can't start a sandbox until Windows has restarted for the hypervisor features it needs: starting anyway; if it fails, restart Windows")
+		noteWarning("WARNING: Windows has a restart pending, and sbx can't start a sandbox until Windows has restarted for the hypervisor features it needs: starting anyway; if it fails, restart Windows (" + fullRestart + ")")
 	}
 }
+
+// fullRestart is how to restart Windows so that it counts: with Fast Startup on (Windows' default), Shut down hibernates
+// Windows rather than ending it, and what waits on a restart stays pending (a VM shut down and started again still had it).
+const fullRestart = "Restart, not Shut down, which with Windows' Fast Startup doesn't count; or run: shutdown /s /t 0"
+
+// fullRestartBanner is fullRestart as a banner's lines.
+var fullRestartBanner = []string{"Use Restart: Shut down doesn't count while Fast Startup is on", "(or run: shutdown /s /t 0)"}
 
 // rebootAdvice is what a sandbox's start or create that failed adds while Windows has a restart pending, "" otherwise.
 func rebootAdvice() string {
 	if rebootDue() {
-		return " — Windows has a restart pending: restart it, then try again"
+		return " — Windows has a restart pending: restart it (" + fullRestart + "), then try again"
 	}
 	return ""
 }
@@ -36,7 +43,7 @@ func endWithBannerIfRestartPending(err error) error {
 	if err == nil || !rebootDue() {
 		return err
 	}
-	sayBanner("WARNING", "sbx couldn't start the sandbox: Windows has a restart pending", "Restart Windows, then try again")
+	sayBanner(append([]string{"WARNING", "sbx couldn't start the sandbox: Windows has a restart pending", "Restart Windows, then try again"}, fullRestartBanner...)...)
 	return saidAlready{err}
 }
 
@@ -73,6 +80,7 @@ func remindToRestart(due bool) {
 		"Restart Windows before using vibe",
 		"vibe switched on "+strings.Join(winfeatures.Required, " and ")+",",
 		"which sbx needs to start a sandbox: they only work after a restart",
+		fullRestartBanner[0], fullRestartBanner[1],
 	)
 }
 

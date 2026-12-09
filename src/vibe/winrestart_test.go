@@ -21,7 +21,7 @@ func rebootDueIs(t *testing.T, due bool) {
 func TestARestartPendingIsWarnedOfAndTheStartGoesOn(t *testing.T) {
 	rebootDueIs(t, true)
 	said := strings.Join(notesOf(warnIfRebootDue), "\n")
-	if !strings.Contains(said, "WARNING") || !strings.Contains(said, "restart pending") || !strings.Contains(said, "anyway") {
+	if !strings.Contains(said, "WARNING") || !strings.Contains(said, "restart pending") || !strings.Contains(said, "anyway") || !strings.Contains(said, "Fast Startup") {
 		t.Errorf("said %q", said)
 	}
 	rebootDueIs(t, false)
@@ -108,8 +108,8 @@ func TestAFailureEndedByTheBannerIsTheLastThingSaid(t *testing.T) {
 	err := errors.New("exit status 1")
 	var ended error
 	said := notesOf(func() { ended = endWithBannerIfRestartPending(err) })
-	if !strings.Contains(said[len(said)-1], "=====") {
-		t.Errorf("the banner isn't last: %q", said)
+	if !strings.Contains(said[len(said)-1], "=====") || !strings.Contains(strings.Join(said, "\n"), "Fast Startup") {
+		t.Errorf("the banner isn't last, or doesn't say Shut down doesn't count: %q", said)
 	}
 	if !errors.Is(ended, err) || errorToSay(ended) != "" {
 		t.Errorf("ended %v, said on exit %q", ended, errorToSay(ended))
