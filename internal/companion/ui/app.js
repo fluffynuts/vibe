@@ -3469,6 +3469,7 @@
     const again = focused && $('panel-review').querySelector(focused)
     if (again) again.focus({ preventScroll: true })
     goToWanted()
+    reviewFindAgainSoon(true)
   }
 
   // commentsDigestFor is a short digest of file f's comments now (see review.js's commentsDigest): part of what
@@ -3620,6 +3621,7 @@
     old.replaceChildren(...card.childNodes)
     const again = focused && old.querySelector(focused)
     if (again) again.focus({ preventScroll: true })
+    reviewFindAgainSoon(false)
   }
 
   // watchNear watches file f's card for coming near the screen, and going away from it: near, its colours are asked for
@@ -3666,6 +3668,7 @@
     const next = o && lines(fileCard(f, o.stop, o.step, d.files.indexOf(f), d.placed, d.threads))
     if (now && next) now.replaceWith(next)
     else redrawCard(f)
+    reviewFindAgainSoon(false)
   }
 
   // dropLines takes file f's lines off the page, its card gone well away from the screen, leaving their height in their
@@ -9034,6 +9037,183 @@
     })
   }
   setUpFind()
+
+  // --- searching the diff -------------------------------------------------
+
+  // The diff draws a file's lines only as it comes near the screen (watchNear), so the browser's own find sees only some
+  // of them: matches are found in the diff itself, in every file shown (not the filter's hidden, nor those folded as
+  // viewed), and the file of the one gone to is drawn. They're marked with CSS highlights, as the conversation's are.
+  const reviewFind = { open: false, matches: [], current: -1, queued: false }
+
+  // reviewMatches are query's matches in the shown files' lines, in the page's order, each as { path, side, line, start,
+  // end }: the line by its number on its side (the old for a deleted one, else the new), as its + button has it.
+  function reviewMatches(query) {
+    if (!query) return []
+    const byPath = new Map((reviewView.files || []).map((f) => [f.path, f]))
+    const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')
+    const matches = []
+    for (const card of fileCards()) {
+      if (card.classList.contains('viewed')) continue
+      const f = byPath.get(card.dataset.path)
+      if (!f) continue
+      for (const h of f.hunks || []) {
+        for (const l of h.lines) {
+          const side = l.kind === 'del' ? 'old' : 'new'
+          for (const m of l.text.matchAll(pattern)) matches.push({ path: f.path, side, line: l[side], start: m.index, end: m.index + m[0].length })
+        }
+      }
+    }
+    return matches
+  }
+
+  function reviewCard(path) {
+    return Array.from($('review-files').querySelectorAll('.review-file')).find((c) => c.dataset.path === path) || null
+  }
+
+  // matchRange is where match m is on the page, as a Range over its line's code: null while its file's lines aren't drawn.
+  function matchRange(m, card = reviewCard(m.path)) {
+    const plus = card && card.querySelector(`button.line-comment[data-side="${m.side}"][data-line="${m.line}"]`)
+    if (!plus) return null
+    const code = plus.closest('table').classList.contains('split')
+      ? plus.closest('td').nextElementSibling.nextElementSibling
+      : plus.closest('tr').querySelector('td.code')
+    const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT)
+    const range = document.createRange()
+    let at = 0
+    let started = false
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const end = at + node.data.length
+      if (!started && m.start < end) { range.setStart(node, m.start - at); started = true }
+      if (started && m.end <= end) { range.setEnd(node, m.end - at); return range }
+      at = end
+    }
+    return null
+  }
+
+  function paintReviewFind() {
+    if (!findSupported()) return
+    const { matches, current } = reviewFind
+    const cards = new Map()
+    const ranges = []
+    let now = null
+    matches.forEach((m, i) => {
+      if (!cards.has(m.path)) cards.set(m.path, reviewCard(m.path))
+      const r = matchRange(m, cards.get(m.path))
+      if (!r) return
+      ranges.push(r)
+      if (i === current) now = r
+    })
+    if (ranges.length) CSS.highlights.set('review-find-match', new Highlight(...ranges))
+    else CSS.highlights.delete('review-find-match')
+    if (now) CSS.highlights.set('review-find-current', new Highlight(now))
+    else CSS.highlights.delete('review-find-current')
+  }
+
+  function showReviewFindCount() {
+    const query = $('review-find-input').value
+    const n = reviewFind.matches.length
+    $('review-find-count').textContent = !query ? '' : n === 0 ? 'No matches' : (reviewFind.current + 1) + ' of ' + n
+    $('review-find-input').classList.toggle('nomatch', !!query && n === 0)
+  }
+
+  // runReviewFind finds the matches again: going to the first in or after the file the page is in when the user typed,
+  // and keeping the one they were on when the diff was drawn afresh.
+  function runReviewFind(go) {
+    if (!reviewFind.open) return
+    const had = reviewFind.current
+    reviewFind.matches = reviewMatches($('review-find-input').value)
+    const n = reviewFind.matches.length
+    if (!n) reviewFind.current = -1
+    else if (go) {
+      const paths = fileCards().map((c) => c.dataset.path)
+      const here = Math.max(0, paths.indexOf(reviewView.current))
+      const i = reviewFind.matches.findIndex((m) => paths.indexOf(m.path) >= here)
+      reviewFind.current = i < 0 ? 0 : i
+    } else reviewFind.current = Math.min(Math.max(had, 0), n - 1)
+    showReviewFindCount()
+    if (go && n) showReviewMatch()
+    else paintReviewFind()
+  }
+
+  // showReviewMatch goes to the current match: its file's lines drawn (or unfolded, a long file folded away), and its
+  // line in the middle of the screen.
+  function showReviewMatch() {
+    const m = reviewFind.matches[reviewFind.current]
+    const f = m && (reviewView.files || []).find((x) => x.path === m.path)
+    const card = f && reviewCard(m.path)
+    if (!card) return
+    if (card.querySelector(':scope > .review-lazy')) drawLines(f, card)
+    else if (!card.querySelector(':scope > table.review-lines')) { reviewView.unfolded.add(f.path); redrawCard(f) }
+    paintReviewFind()
+    const r = matchRange(m)
+    if (r) r.startContainer.parentElement.scrollIntoView({ block: 'center' })
+  }
+
+  function stepReviewFind(by) {
+    const n = reviewFind.matches.length
+    if (!n) return
+    reviewFind.current = (reviewFind.current + by + n) % n
+    showReviewFindCount()
+    showReviewMatch()
+  }
+
+  function openReviewFind() {
+    reviewFind.open = true
+    $('review-find').hidden = false
+    $('review-find-open').hidden = true
+    const input = $('review-find-input')
+    input.focus()
+    input.select()
+    runReviewFind(true)
+  }
+
+  function closeReviewFind() {
+    reviewFind.open = false
+    reviewFind.matches = []
+    reviewFind.current = -1
+    $('review-find').hidden = true
+    $('review-find-open').hidden = false
+    paintReviewFind()
+    $('review-find-open').focus()
+  }
+
+  // The diff is drawn afresh as the review changes, and its files' lines as they come and go: the matches are found, or
+  // marked, again, once for all the changes that come together.
+  function reviewFindAgainSoon(find) {
+    if (!reviewFind.open) return
+    reviewFind.refind = reviewFind.refind || find
+    if (reviewFind.queued) return
+    reviewFind.queued = true
+    queueMicrotask(() => {
+      reviewFind.queued = false
+      const again = reviewFind.refind
+      reviewFind.refind = false
+      if (again) runReviewFind(false)
+      else paintReviewFind()
+    })
+  }
+
+  function setUpReviewFind() {
+    $('review-find-open').addEventListener('click', openReviewFind)
+    $('review-find-close').addEventListener('click', closeReviewFind)
+    $('review-find-next').addEventListener('click', () => stepReviewFind(1))
+    $('review-find-prev').addEventListener('click', () => stepReviewFind(-1))
+    $('review-find-input').addEventListener('input', () => runReviewFind(true))
+    $('review-find-input').addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') { ev.preventDefault(); stepReviewFind(ev.shiftKey ? -1 : 1) }
+      else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeReviewFind() }
+    })
+    // F3, the browser's find-next, as on the conversation: here, for a search that sees the files not drawn yet.
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'F3' || ev.ctrlKey || ev.metaKey || ev.altKey) return
+      if (state.tab !== 'review' || $('review-body').hidden) return
+      ev.preventDefault()
+      if (!reviewFind.open) openReviewFind()
+      else if (document.activeElement === $('review-find-input')) stepReviewFind(ev.shiftKey ? -1 : 1)
+      else { $('review-find-input').focus(); $('review-find-input').select() }
+    })
+  }
+  setUpReviewFind()
 
   // replaceInPrompt puts text in place of what runs from start to end in the prompt, through the browser's own editing, so that
   // Ctrl+Z undoes it as it would a person's typing: setting the textarea's value would clear its undo history. Where the editing

@@ -81,3 +81,21 @@ test('the comment arrows go round to the last comment, far down, and put it just
     })
   } finally { await page.close() }
 })
+
+test("the page's search finds a line in a file far down, not drawn yet, and brings it into view, marked", async () => {
+  const page = await reviewPage()
+  try {
+    await page.click('#review-find-open')
+    await page.fill('#review-find-input', 'line 30 of file 150 changed')
+    await page.waitForFunction(() => document.getElementById('review-find-count').textContent === '1 of 1')
+    await page.waitForFunction(() => {
+      const h = CSS.highlights.get('review-find-current')
+      const r = h && [...h][0]
+      if (!r || r.toString() !== 'line 30 of file 150 changed') return false
+      const at = r.getBoundingClientRect()
+      const panel = document.getElementById('panel-review').getBoundingClientRect()
+      const bar = document.querySelector('#panel-review > .bar').getBoundingClientRect().bottom
+      return at.top >= bar && at.bottom <= panel.bottom
+    }, null, { timeout: 5000 })
+  } finally { await page.close() }
+})
