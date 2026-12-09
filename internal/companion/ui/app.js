@@ -3585,16 +3585,25 @@
 
   // redrawCard draws file f's card afresh, alone, as its colours come: a
   // whole redraw for each would take time growing with the square of the
-  // review's size. Where the card can't be (a reply being written in it, the
-  // files drawn since from another diff), the whole review is, as before.
+  // review's size. Its boxes' drafts are kept, and the one with focus keeps it,
+  // as drawReview does. Where the card can't be (something being typed in it,
+  // the files drawn since from another diff), the whole review is, as before:
+  // drawReview waits for the typing to end.
   function redrawCard(f) {
     const d = reviewView.drawn
     const o = d && d.files === reviewView.files ? d.ordered.find((x) => x.file === f) : null
     const old = o && Array.from($('review-files').querySelectorAll('.review-file')).find((c) => c.dataset.path === f.path)
     if (old && selectionTouches(old)) { cardsAfterSelection.add(f); return }
-    if (!old || old.querySelector('textarea')) { reviewView.key = null; drawReview(); return }
+    if (!old || (typingInABox() && old.contains(document.activeElement))) { reviewView.key = null; drawReview(); return }
+    for (const box of old.querySelectorAll('textarea[data-thread]')) {
+      if (box.value.trim()) reviewView.drafts.set(box.dataset.thread, box.value)
+    }
+    const focused = old.contains(document.activeElement) ? focusedBox() : null
     if (colourWatch) colourWatch.unobserve(old)
-    old.replaceWith(foldIfViewed(f, fileCard(f, o.stop, o.step, d.files.indexOf(f), d.placed, d.threads)))
+    const card = foldIfViewed(f, fileCard(f, o.stop, o.step, d.files.indexOf(f), d.placed, d.threads))
+    old.replaceWith(card)
+    const again = focused && card.querySelector(focused)
+    if (again) again.focus({ preventScroll: true })
   }
 
   // colourWhenNear asks for file f's colours once its card is near the
