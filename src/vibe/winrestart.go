@@ -26,18 +26,19 @@ func noteRestartPending(vibeHome string, when time.Time) {
 	fscopy.WriteWhole(pendingRestartPath(vibeHome), []byte(when.UTC().Format(time.RFC3339)+"\n"))
 }
 
-// restartStillPending says to restart Windows when vibe switched the features on after Windows last started (booted): sbx's
-// VM would fail to start on a hypervisor error, which doesn't say why (a Windows VM, 2026-12-09). Once Windows has started
-// since, the note is dropped and the features recorded as on.
-func restartStillPending(vibeHome string, booted time.Time) error {
-	raw, err := fscopy.ReadFile(pendingRestartPath(vibeHome))
-	if err != nil {
+// restartStillPending says to restart Windows when vibe switched the features on and Windows still has a restart due for them
+// (rebootDue, Windows' own word: see windowsRebootDue): sbx's VM would fail to start on a hypervisor error, which doesn't say
+// why (a Windows VM, 2026-12-09). Not a comparison of times: that VM's clock was 10 hours out when the features went on, and
+// once it was set right every boot looked older than them. A restart due for something else (an update) isn't vibe's to
+// stop a sandbox for, so only vibe's own note leads here. Once no restart is due, the note goes and the features are recorded
+// as on.
+func restartStillPending(vibeHome string, rebootDue bool) error {
+	if _, err := os.Stat(pendingRestartPath(vibeHome)); err != nil {
 		return nil
 	}
-	enabled, err := time.Parse(time.RFC3339, strings.TrimSpace(string(raw)))
-	if err == nil && booted.Before(enabled) {
-		return fmt.Errorf("Windows hasn't restarted since vibe switched on %s (%s), and sbx can't start a sandbox until it has: restart Windows, then try again",
-			strings.Join(winfeatures.Required, " and "), enabled.Local().Format("2006-01-02 15:04"))
+	if rebootDue {
+		return fmt.Errorf("Windows hasn't restarted since vibe switched on %s, and sbx can't start a sandbox until it has: restart Windows, then try again",
+			strings.Join(winfeatures.Required, " and "))
 	}
 	os.Remove(pendingRestartPath(vibeHome))
 	fscopy.WriteWholeMode(featuresEnabledPath(vibeHome), nil, 0o644)

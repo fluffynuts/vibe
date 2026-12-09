@@ -9,16 +9,17 @@ import (
 
 // Switching the hypervisor features on needs Windows restarted before sbx can start a VM. The warning was said part-way
 // through --install, then scrolled away under sbx's own install, and the sandbox's start failed later on a hypervisor error
-// (a Windows VM, 2026-12-09). Until Windows has started again, anything that starts a VM says to restart it.
+// (a Windows VM, 2026-12-09). Until Windows has restarted, anything that starts a VM says to restart it. Whether it has is
+// Windows' own word (a restart due for its components), not a time: the VM's clock was 10 hours out when the features were
+// switched on, and once set right every boot looked older than them, so the check refused after a restart.
 func TestAVMIsNotStartedUntilWindowsRestartsAfterTheFeaturesWereEnabled(t *testing.T) {
 	home := t.TempDir()
-	enabled := time.Date(2026, 12, 9, 12, 40, 0, 0, time.Local)
-	noteRestartPending(home, enabled)
-	if err := restartStillPending(home, enabled.Add(-time.Hour)); err == nil || !strings.Contains(err.Error(), "restart Windows") {
-		t.Fatalf("booted before the features were enabled: %v", err)
+	noteRestartPending(home, time.Date(2026, 12, 9, 22, 45, 0, 0, time.Local))
+	if err := restartStillPending(home, true); err == nil || !strings.Contains(err.Error(), "restart Windows") {
+		t.Fatalf("with a restart still due: %v", err)
 	}
-	if err := restartStillPending(home, enabled.Add(time.Minute)); err != nil {
-		t.Fatalf("booted after: %v", err)
+	if err := restartStillPending(home, false); err != nil {
+		t.Fatalf("restarted: %v", err)
 	}
 	if _, err := os.Stat(pendingRestartPath(home)); !os.IsNotExist(err) {
 		t.Error("the note of a restart due is kept after the restart")
@@ -28,8 +29,9 @@ func TestAVMIsNotStartedUntilWindowsRestartsAfterTheFeaturesWereEnabled(t *testi
 	}
 }
 
-func TestNoRestartDueSaysNothing(t *testing.T) {
-	if err := restartStillPending(t.TempDir(), time.Now()); err != nil {
+// A restart Windows has due for something else (an update) doesn't stop a sandbox: only one for the features vibe switched on.
+func TestARestartDueForSomethingElseSaysNothing(t *testing.T) {
+	if err := restartStillPending(t.TempDir(), true); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -43,7 +43,7 @@ func windowsRestartCheck() error {
 	if runtime.GOOS != "windows" {
 		return nil
 	}
-	return restartStillPending(vibeHomeDir(), machineBootTime())
+	return restartStillPending(vibeHomeDir(), windowsRebootDue())
 }
 
 // startsAVM says whether what args ask for can start a sandbox's VM:
