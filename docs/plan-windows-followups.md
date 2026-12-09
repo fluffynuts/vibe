@@ -5,6 +5,10 @@ on a branch of their own after `feat/activity`, tried in the VM.
 
 ## 1. The Sign-in card says "Signed in" when sbx's key is refused
 
+**Done:** built and merged in PR #45 (2026-12-09), with what testing it in the VM turned up. A start tries the agent with a tiny
+prompt and the card says Refused / Check failed / Needs a rebuild; a refused turn stops at the first refused retry; a sign-in that
+doesn't take leads to a rebuild. The notes below are kept as the history of what was found.
+
 - **2026-11-30:** an expired OAuth login is handled already: in two sandboxes the turn failed at once with "The agent isn't signed in" and
   Open Sign-in, and signing in worked. Two sandboxes that already existed each needed their own sign-in while a fresh one came up signed
   in: suspected that a sandbox keeps the login it had, not the global one (to test with a logout in the VM). Still to try: a rubbish API
