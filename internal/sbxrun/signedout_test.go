@@ -15,9 +15,13 @@ import (
 // the sign-in it returns makes (or, with works false, doesn't); calls counts the sbx commands run.
 func signedOutSbx(t *testing.T, works bool) (signIn func() bool, offered *int, calls func() int) {
 	t.Helper()
+	// Whether it is signed in is settled before the call is counted: a test that waits on the count to sign in then knows each
+	// call counted has already found it signed out. Counted first, a call could be counted, the sign-in made, and the call then
+	// find itself signed in (macOS CI, 2026-12-09: 5 runs, not 6).
 	dir := sbxtest.OnPath(t, `here="$(dirname "$0")"
+if [ -f "$here/signed-in" ]; then in=1; else in=0; fi
 echo x >>"$here/calls"
-if [ ! -f "$here/signed-in" ]; then echo "error: not signed in to Docker" >&2; echo "  try: sbx login" >&2; exit 1; fi
+if [ "$in" = 0 ]; then echo "error: not signed in to Docker" >&2; echo "  try: sbx login" >&2; exit 1; fi
 [ "$1" = ls ] && { echo '[]'; exit 0; }
 echo "done $*"
 exit 0
