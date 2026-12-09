@@ -981,6 +981,16 @@ func Logout() error {
 	return nil
 }
 
+// SetUpSsh runs 'sbx setup ssh', on the terminal: it makes ssh know a sandbox as <name>.sbx, which sbx says is safe to run again.
+func SetUpSsh() error {
+	cmd := command("setup", "ssh")
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("sbx setup ssh: %w", err)
+	}
+	return nil
+}
+
 // SetAnthropicKey stores an Anthropic API key in sbx's secret store, for every sandbox: sbx's proxy adds it to the agent's
 // requests to Anthropic, and the key itself never enters a sandbox. It goes in on stdin, never on the command line, where
 // anyone on the machine could read it. sbx only overwrites a secret without asking when it is given with -t, so what was

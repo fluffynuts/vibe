@@ -513,7 +513,7 @@ wide, so the name always starts at column 16. To get just the names of running s
 terminal and `NO_COLOR` isn't set. Notes about `UNKNOWN` and `GONE` sandboxes, such as what sbx
 said or `--cleanup`, go to stderr, so scripts don't see them.
 
-`-c`/`--ssh` requires `sbx setup ssh` to have been run once on this machine.
+`-c`/`--ssh` needs `sbx setup ssh` to have been run once on this machine: when it hasn't, vibe runs it, saying so.
 
 While vibe runs, it titles your terminal tab `VIBE: <folder>` (e.g. `VIBE: ~/code/vibe`), so you
 can tell which tab is which project. Most terminals show this as-is, including Konsole, Terminator,
