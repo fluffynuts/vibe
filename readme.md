@@ -868,7 +868,7 @@ The page needs `sbx` to be signed in (`sbx login`), the same as `sbx policy` doe
 The agent's sign-in is tried, not only read: `claude auth status` only says that a credential is set, so each time vibe
 starts the sandbox (headless, as for the page, or with a terminal session, where it says nothing on the terminal, which is the agent's) it tries the agent with a tiny prompt (`Reply with OK`, on Haiku, kept out of
 the conversation), and the Admin tab's **Sign-in** card says what it found. A key Anthropic refuses, or a sign-in that has
-lapsed, shows as **Refused** or **Signed out** there, in vibe's log, and on the Conversation tab, before you send anything.
+lapsed, shows as **Refused** or **Signed out** there, in vibe's log, and on the Conversation tab, before you send anything; a try that fails some other way (Claude Code saying it couldn't verify the sign-in, say) shows as **Check failed**, with **Sign in** all the same.
 A sandbox found stopped and started again (sbx stops an idle one; the page wakes it) is tried again only if the last try
 didn't work: a refused key costs nothing to try, and one that works would cost tokens at every wake. The try costs about 600 tokens (it loads none of the agent's tools, MCP servers or instructions; an older Claude Code that doesn't know the flags for that gets the agent's whole set-up, about 35,000); the card's checkbox turns it off for the profile (`checkSignIn: false` in its
 `user-preferences.yaml`). **Check now** tries again, as does storing a new key, and signing in from the card. A sandbox

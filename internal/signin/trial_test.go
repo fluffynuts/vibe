@@ -89,10 +89,23 @@ func TestAWorkingTrialSaysSignedInWhereClaudeCouldNotTell(t *testing.T) {
 	}
 }
 
-// A trial that failed for another reason, or couldn't tell, changes nothing it doesn't know: it is said beside.
+// A trial that couldn't tell changes nothing it doesn't know: it is said beside.
 func TestATrialThatCouldNotTellChangesNothingButIsSaid(t *testing.T) {
 	part := WithTrial(Part{State: SignedIn, Detail: "me@example.com"}, Trial{State: TrialUnknown, Detail: "the agent ended without answering"})
 	if part.State != SignedIn || part.Detail != "me@example.com · the last check couldn't tell: the agent ended without answering" {
+		t.Fatalf("got %+v", part)
+	}
+}
+
+// A trial that failed is said as such, over a claude that says it is signed in: kept beside "Signed in", it left the card with
+// no Sign in and the Conversation tab silent while every prompt failed (the VM, 2026-12-09: "couldn't verify your sign-in").
+func TestATrialThatFailedIsACheckThatFailed(t *testing.T) {
+	part := WithTrial(Part{State: SignedIn, Detail: "me@example.com"}, Trial{State: TrialFailed, Detail: "couldn't verify your sign-in"})
+	if part.State != CheckFailed || part.Detail != "me@example.com · the last check failed: couldn't verify your sign-in" {
+		t.Fatalf("got %+v", part)
+	}
+	// claude saying it is signed out says more: that is what to put right.
+	if part := WithTrial(Part{State: SignedOut}, Trial{State: TrialFailed, Detail: "x"}); part.State != SignedOut {
 		t.Fatalf("got %+v", part)
 	}
 }

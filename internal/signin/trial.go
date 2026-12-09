@@ -66,9 +66,9 @@ func TrialLine(line []byte) (Trial, bool) {
 // TrialUnanswered is the outcome of a trial whose output ended without telling: it couldn't be told.
 var TrialUnanswered = Trial{State: TrialUnknown, Detail: "the agent ended without answering"}
 
-// WithTrial is part, the agent's sign-in as `claude auth status` says it, with what a trial of it found: a refusal or a missing
-// sign-in overrules it, an answer confirms it (but never a sign-in claude says is gone), and a trial that couldn't tell is said
-// beside it, changing nothing.
+// WithTrial is part, the agent's sign-in as `claude auth status` says it, with what a trial of it found: a refusal, a missing
+// sign-in or a failure overrules it (a failure not over a sign-in claude says is gone, which is what to put right), an answer
+// confirms it (but never a sign-in claude says is gone), and a trial that couldn't tell is said beside it, changing nothing.
 func WithTrial(part Part, t Trial) Part {
 	switch t.State {
 	case TrialChecking:
@@ -87,6 +87,9 @@ func WithTrial(part Part, t Trial) Part {
 		}
 		part.Detail = joinDetail(part.Detail, "a prompt was answered")
 	case TrialFailed:
+		if part.State != SignedOut {
+			part.State = CheckFailed
+		}
 		part.Detail = joinDetail(part.Detail, "the last check failed: "+t.Detail)
 	default:
 		part.Detail = joinDetail(part.Detail, "the last check couldn't tell: "+t.Detail)

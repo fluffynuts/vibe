@@ -20,6 +20,8 @@ const (
 	Unsupported State = "unsupported"
 	// Refused is a credential that is set, which Anthropic refused when the agent was tried with it (see Trial).
 	Refused State = "refused"
+	// CheckFailed is an agent whose last check ended in an error that wasn't a refusal: it can't be taken to answer.
+	CheckFailed State = "check-failed"
 	// Checking is a trial of the credential under way (see Trial): what it finds isn't known yet.
 	Checking State = "checking"
 )

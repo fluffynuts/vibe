@@ -72,6 +72,28 @@ test('a sandbox that needs a rebuild for its sign-in is said on the Conversation
   } finally { p.close() }
 })
 
+// A check that failed some other way than a refusal (the VM, 2026-12-09: "couldn't verify your sign-in", every prompt failing) was
+// kept beside "Signed in": no Sign in, Check now only failing again, the Conversation tab silent. It is a way back in now.
+const CHECK_FAILED = { state: 'check-failed', detail: "me@x.org · the last check failed: Claude Code couldn't verify your sign-in", manual: ['do this'] }
+
+test('a check that failed is said on the card, with a way to sign in again', async () => {
+  const { p } = await pageWith({ part: CHECK_FAILED })
+  try {
+    assert.match(agentRow(p).querySelector('.pill').textContent, /check failed/i)
+    assert.match(agentRow(p).querySelector('.pill').className, /bad/)
+    assert.ok(p.button('Sign in', agentRow(p)), 'no Sign in for a check that failed')
+  } finally { p.close() }
+})
+
+test('a check that failed is said on the Conversation tab, from what vibe knows, with the way to the card', async () => {
+  const { p } = await pageWith({ tab: 'conversation', agentTrial: { state: 'failed', detail: "Claude Code couldn't verify your sign-in" } })
+  try {
+    assert.equal(p.$('convo-signin').hidden, false)
+    assert.match(p.$('convo-signin-text').textContent, /check .*failed/i)
+    assert.match(p.$('convo-signin-text').textContent, /couldn't verify your sign-in/)
+  } finally { p.close() }
+})
+
 test('Check now tries the agent, then reads the card again', async () => {
   const { p } = await pageWith()
   try {
@@ -175,6 +197,9 @@ test('a rebuild offered below the card is the only Rebuild now, though the card 
     assert.ok(p.button('Rebuild now', p.$('signin-status')), 'no Rebuild now below the card')
     assert.match(p.$('signin-agent').textContent, /Needs a rebuild/)
     assert.equal(rebuildButtons(p).length, 1, 'two Rebuild now buttons')
+    const offer = p.button('Rebuild now', p.$('signin-status'))
+    assert.ok(!offer.classList.contains('small'), "the offer's button is smaller than the card's others")
+    assert.ok(offer.closest('.bar'), "the offer's button is in the line of text, not on a line of its own as the card's others")
   } finally { p.close() }
 })
 

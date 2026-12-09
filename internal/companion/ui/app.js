@@ -4078,13 +4078,13 @@
   const CODE_PATIENCE_POLLS = 15
   // How soon after a look at the sign-ins a failed prompt asks for another.
   const SIGNIN_RECHECK_MS = 10000
-  const SIGNIN_WORDS = { 'signed-in': ['Signed in', 'ok'], 'signed-out': ['Signed out', 'bad'], refused: ['Refused', 'bad'], 'needs-rebuild': ['Needs a rebuild', 'bad'], checking: ['Checking…', ''], 'needs-policy': ['Needs a network policy', 'bad'], unknown: ['Unknown', ''], unsupported: ['Not checked', ''] }
+  const SIGNIN_WORDS = { 'signed-in': ['Signed in', 'ok'], 'signed-out': ['Signed out', 'bad'], refused: ['Refused', 'bad'], 'check-failed': ['Check failed', 'bad'], 'needs-rebuild': ['Needs a rebuild', 'bad'], checking: ['Checking…', ''], 'needs-policy': ['Needs a network policy', 'bad'], unknown: ['Unknown', ''], unsupported: ['Not checked', ''] }
 
   function renderSignInPart(id, name, part, kind) {
     const [word, cls] = SIGNIN_WORDS[part.state] || SIGNIN_WORDS.unknown
     const box = $(id)
     const steps = (part.manual || []).map((line) => el('li', { text: line }))
-    const go = state.signinStart && (part.state === 'signed-out' || part.state === 'refused')
+    const go = state.signinStart && (part.state === 'signed-out' || part.state === 'refused' || part.state === 'check-failed')
       ? el('button', { type: 'button', class: 'signin-go', 'data-kind': kind, text: 'Sign in', disabled: signInShown.watching, onclick: () => startSignIn(kind) })
       : state.admin && part.state === 'needs-rebuild' && !signInShown.offering
         ? el('button', { type: 'button', class: 'signin-rebuild', text: 'Rebuild now', disabled: signInShown.watching || signInShown.restarting, onclick: () => restartForSignIn({ rebuild: true }) })
@@ -4139,6 +4139,9 @@
     })
   }
 
+  // offerBar puts an offer's button on a line of its own below what it says, as the card's other buttons are.
+  const offerBar = (button) => el('span', { class: 'bar signin-offer' }, button)
+
   // offeringBelowTheCard notes that the message below the card offers a restart or rebuild, which is then the only one: the card's
   // own Rebuild now (for a sandbox that needs one) would only say the same again, and seemed to do nothing.
   function offeringBelowTheCard() {
@@ -4158,21 +4161,25 @@
   // The last trial of the agent (in the page's state, from vibe: no sbx asked) knows better than the card's reading of claude auth
   // status, which only says a credential is set.
   function renderSignInNotice(parts) {
-    const docker = (parts.docker || {}).state === 'signed-out'
-    const trial = (state.agentTrial || {}).state
-    const refused = (parts.agentSignIn || {}).state === 'refused' || trial === 'refused'
-    const agent = (parts.agentSignIn || {}).state === 'signed-out' || trial === 'signed-out'
-    const rebuild = (parts.agentSignIn || {}).state === 'needs-rebuild'
-    const name = parts.agent || 'The agent'
-    $('convo-signin').hidden = !(docker || refused || agent || rebuild)
-    $('convo-signin-text').textContent = docker
-      ? 'sbx is not signed in to Docker, so nothing can start. Sign in from the Admin tab.'
-      : rebuild
-        ? name + " can't use the sign-in sbx holds until this sandbox is rebuilt (it was made while sbx held an API key). Rebuild it from the Admin tab's Sign-in card."
-      : refused
-        ? name + "'s credentials were refused by Anthropic, so it cannot answer. Sign in again, or set a working API key, from the Admin tab."
-        : name + ' is not signed in, so it cannot answer yet. Sign in from the Admin tab.'
+    const text = signInNoticeText(parts)
+    $('convo-signin').hidden = !text
+    $('convo-signin-text').textContent = text
   }
+
+  // signInNoticeText is what the Conversation tab says of the sign-ins, '' when nothing is known to be wrong.
+  function signInNoticeText(parts) {
+    const agentPart = parts.agentSignIn || {}
+    const trial = state.agentTrial || {}
+    const name = parts.agent || 'The agent'
+    if ((parts.docker || {}).state === 'signed-out') return 'sbx is not signed in to Docker, so nothing can start. Sign in from the Admin tab.'
+    if (agentPart.state === 'needs-rebuild') return name + " can't use the sign-in sbx holds until this sandbox is rebuilt (it was made while sbx held an API key). Rebuild it from the Admin tab's Sign-in card."
+    if (agentPart.state === 'refused' || trial.state === 'refused') return name + "'s credentials were refused by Anthropic, so it cannot answer. Sign in again, or set a working API key, from the Admin tab."
+    if (agentPart.state === 'signed-out' || trial.state === 'signed-out') return name + ' is not signed in, so it cannot answer yet. Sign in from the Admin tab.'
+    if (trial.state === 'failed') return name + "'s last check failed, so prompts may fail too" + (trial.detail ? ': ' + trial.detail : '') + '. The Admin tab\'s Sign-in card can sign it in again, or check it again.'
+    if (agentPart.state === 'check-failed') return name + "'s last check failed, so prompts may fail too. The Admin tab's Sign-in card says what it found, and can sign it in again."
+    return ''
+  }
+
 
   // afterward: asked for while a read is under way (by a trial that answered meanwhile), it reads again once that ends, rather
   // than being dropped, as the read under way may have the card as it was before the answer. Other asks during one are the same
@@ -4339,8 +4346,8 @@
         : 'this sandbox uses the credential it started with, and restarting it uses the new one. A restart stops ')
       const status = $('signin-status')
       status.replaceChildren(
-        el('span', { text: why + res.body.busy.join(', ') + '. ' }),
-        el('button', { type: 'button', class: 'small', text: rebuild ? 'Rebuild now' : 'Restart now', onclick: () => restartForSignIn(Object.assign({}, how, { anyway: true })) }))
+        el('span', { text: why + res.body.busy.join(', ') + '.' }),
+        offerBar(el('button', { type: 'button', text: rebuild ? 'Rebuild now' : 'Restart now', onclick: () => restartForSignIn(Object.assign({}, how, { anyway: true })) })))
       status.hidden = false
       offeringBelowTheCard()
       return
@@ -4377,7 +4384,7 @@
       const status = $('signin-status')
       status.replaceChildren(
         el('span', { text: 'Anthropic still refuses the agent after a restart. Rebuilding the sandbox gives it the credential sbx holds now (a minute or two; the agent\'s memories are kept). If sbx holds an API key, set a working one, or remove it with `sbx secret rm anthropic -f` and sign in. ' }),
-        el('button', { type: 'button', class: 'small', text: 'Rebuild now', onclick: () => restartForSignIn({ signedIn: how.signedIn, rebuild: true }) }))
+        offerBar(el('button', { type: 'button', text: 'Rebuild now', onclick: () => restartForSignIn({ signedIn: how.signedIn, rebuild: true }) })))
       status.hidden = false
       offeringBelowTheCard()
     } else {

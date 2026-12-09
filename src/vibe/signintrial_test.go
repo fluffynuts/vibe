@@ -127,6 +127,20 @@ func TestTheCardsSignInOpensNoBrowserTab(t *testing.T) {
 	}
 }
 
+// A check that fails some other way than a refusal is warned of too: it said nothing, and every prompt failed (the VM, 2026-12-09).
+func TestAStartSaysWhenTheAgentFailsItsCheck(t *testing.T) {
+	lay := layout.New(t.TempDir(), t.TempDir())
+	writeFile(t, lay.HomePath("profiles", "p", "config.yaml"), "name: p\n")
+	said := strings.Join(notesOf(func() {
+		trySignInAtStart("box", profileChoice{lay: lay, profile: "p"}, func(context.Context) signin.Trial {
+			return signin.Trial{State: signin.TrialFailed, Detail: "couldn't verify your sign-in"}
+		})
+	}), "\n")
+	if !strings.Contains(said, "WARNING") || !strings.Contains(said, "couldn't verify your sign-in") || !strings.Contains(said, "Sign-in") {
+		t.Fatalf("said:\n%s", said)
+	}
+}
+
 // A restart stops the sandbox under a terminal session in it: another vibe in the folder, not this headless one, nor a piece of
 // work (a rebuild) another vibe holds the folder for.
 func TestTerminalSessionsAreTheOtherVibesInTheFolder(t *testing.T) {

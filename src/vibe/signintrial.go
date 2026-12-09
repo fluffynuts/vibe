@@ -236,6 +236,9 @@ func trySignInAtStart(name string, kept profileChoice, try func(context.Context)
 		note("  if sbx holds an API key for it, set a working one (the page's Admin tab, Sign-in), or remove it with 'sbx secret rm anthropic -f' and sign in")
 	case signin.TrialSignedOut:
 		noteWarning("WARNING: sandbox '%s''s agent isn't signed in, so prompts from the page will fail: sign in from the page's Admin tab", name)
+	case signin.TrialFailed:
+		noteWarning("WARNING: sandbox '%s''s agent failed its check, so prompts from the page may fail too: %s", name, t.Detail)
+		note("  the page's Admin tab (Sign-in) can sign it in again, or check it again")
 	}
 }
 
