@@ -132,6 +132,72 @@ test('a key just stored is tried', async () => {
   } finally { p.close() }
 })
 
+// A key stored on the card reaches the agent with a restart (a sign-in needs a rebuild): what the card says while it waits is of
+// the key, not a sign-in, which it said for both (review #208).
+test('a key still refused once stored is restarted for, said as the key', async () => {
+  const seen = { restarts: [], during: '', last: null }
+  const tries = [{ state: 'refused', detail: "Anthropic refused the agent's credentials (401)" }, { state: 'works' }]
+  let page = null
+  const p = await openPage({
+    routes: {
+      '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, conversation: true, admin: true, signin: true, signinStart: true, signinKey: true,
+        signinTrial: true, agentTrial: seen.last, attention: {} }),
+      '/api/admin': () => {
+        if (seen.restarts.length && page) seen.during = page.$('signin-status').textContent
+        return { state: 'running', info: '', job: { kind: 'restart', running: false } }
+      },
+      '/api/signin': () => ({ agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: SIGNED_IN }),
+      '/api/signin/job': { kind: '', lines: [] },
+      '/api/signin/trial': (call) => (call.method === 'POST' ? (seen.last = tries.shift() || { state: 'works' }) : { atStart: true, last: seen.last }),
+      '/api/signin/apikey': { set: true },
+      '/api/signin/restart': (call) => { seen.restarts.push(call.body); return { restarting: true, rebuild: false } },
+      '/api/conversation': { events: [], last: 0, running: false },
+      '/api/log': { entries: [] },
+    },
+    storage: { 'vibe-companion-tab': 'admin' },
+  })
+  page = p
+  try {
+    await p.settle()
+    const input = agentRow(p).querySelector('input[type=password]')
+    input.value = 'sk-ant-new'
+    p.button('Use this key', agentRow(p)).click()
+    await p.settle()
+    await p.confirm(true)
+    await p.settle()
+    assert.deepEqual(seen.restarts, [{}], 'a key still refused is not restarted for')
+    assert.match(seen.during, /Restarting the sandbox, so that it uses the new key/)
+    assert.doesNotMatch(seen.during, /sign-in/)
+  } finally { p.close() }
+})
+
+// A failed check, then a turn that answers (which vibe keeps as a check that worked): the Conversation tab's banner goes. It stood
+// beside prompts that answered, with nothing but another check to clear it (review #207).
+test('a failed check is said on the Conversation tab until a turn answers', async () => {
+  const host = { trial: { state: 'failed', detail: "Claude Code couldn't verify your sign-in" } }
+  const p = await openPage({
+    routes: {
+      '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, conversation: true, admin: true, signin: true, signinStart: true,
+        signinTrial: true, agentTrial: host.trial, attention: {} }),
+      '/api/admin': { state: 'running', info: '' },
+      '/api/signin': () => ({ agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: SIGNED_IN }),
+      '/api/signin/job': { kind: '', lines: [] },
+      '/api/signin/trial': () => ({ atStart: true, last: host.trial }),
+      '/api/conversation': { events: [], last: 0, running: false },
+      '/api/log': { entries: [] },
+    },
+    storage: { 'vibe-companion-tab': 'conversation' },
+  })
+  try {
+    await p.settle()
+    assert.equal(p.$('convo-signin').hidden, false, 'no banner for a failed check')
+    host.trial = { state: 'works' }
+    await p.poll()
+    await p.settle()
+    assert.equal(p.$('convo-signin').hidden, true, 'the banner stays once the agent has answered')
+  } finally { p.close() }
+})
+
 // claude auth status says signed in (a key is set): the trial in the page's state is what knows better.
 test("a refusal found at start is said on the Conversation tab, though the card's reading says signed in", async () => {
   const { p } = await pageWith({ tab: 'conversation', part: SIGNED_IN, agentTrial: { state: 'refused', detail: "Anthropic refused the agent's credentials (401)" } })

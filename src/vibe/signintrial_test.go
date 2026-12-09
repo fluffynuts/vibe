@@ -402,3 +402,28 @@ func TestACheckAskedForWhileOneRunsJoinsIt(t *testing.T) {
 		t.Errorf("%d checks run for two asked at once", runs)
 	}
 }
+
+// A turn that answers stands for a check that worked: a failed check (a blip at start-up) no longer leaves the card's Check
+// failed and the Conversation tab's banner beside prompts that answer (review #207).
+func TestAnAnsweredTurnClearsAFailedCheck(t *testing.T) {
+	t.Cleanup(func() { trials.forget("box") })
+	trials.record("box", signin.Trial{State: signin.TrialFailed, Detail: "couldn't verify your sign-in"})
+	lay := layout.New(t.TempDir(), t.TempDir())
+	signInTrialFor("box", "claude", t.TempDir(), profileChoice{lay: lay, profile: "p"}).Answered()
+	if last, ok := trials.of("box"); !ok || last.State != signin.TrialWorks {
+		t.Fatalf("last check %+v, %v", last, ok)
+	}
+	part := signin.WithTrial(signin.Part{State: signin.SignedIn}, mustLast(t, "box"))
+	if part.State != signin.SignedIn {
+		t.Errorf("the card reads %+v", part)
+	}
+}
+
+func mustLast(t *testing.T, name string) signin.Trial {
+	t.Helper()
+	last, ok := trials.of(name)
+	if !ok {
+		t.Fatal("no last check")
+	}
+	return last
+}

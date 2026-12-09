@@ -4331,6 +4331,8 @@
   // after a sign-in), saying what that would stop first, then tries the agent again.
   // REBUILD_FOR_SIGN_IN is why a sign-in leads to a rebuild: a restart never brought one to the agent, a rebuild always did.
   const REBUILD_FOR_SIGN_IN = 'a sandbox only takes up a new sign-in when it is rebuilt (a minute or two; the agent\'s memories are kept).'
+  // credentialOf is what a restart or rebuild is for: a sign-in, or a key stored on the card (which a restart brings to the agent).
+  const credentialOf = (how) => (how.signedIn ? 'sign-in' : 'key')
   const rebuildWhy = (how) => (how.afterRestart ? REBUILD_AFTER_RESTART : how.signedIn ? REBUILD_FOR_SIGN_IN : REBUILD_WHY)
 
   async function restartForSignIn(how) {
@@ -4346,7 +4348,7 @@
     }
     if (res.status === 409 && Array.isArray(res.body.busy)) {
       const rebuild = !!res.body.rebuild
-      const found = (state.agentTrial || {}).state === 'refused' ? 'Anthropic still refuses the agent: ' : "The agent isn't using the new sign-in yet: "
+      const found = (state.agentTrial || {}).state === 'refused' ? 'Anthropic still refuses the agent: ' : "The agent isn't using the new " + credentialOf(how) + ' yet: '
       const why = found + (rebuild
         ? rebuildWhy(how) + ' A rebuild stops '
         : 'this sandbox uses the credential it started with, and restarting it uses the new one. A restart stops ')
@@ -4361,8 +4363,8 @@
     const what = (res.body && res.body.rebuild) ? 'rebuild' : 'restart'
     if (!res.ok) { signInProblem("Couldn't " + what + ' the sandbox: ' + (res.body.error || 'HTTP ' + res.status)); return }
     signInProblem(what === 'rebuild'
-      ? 'Rebuilding the sandbox, so that it uses the new sign-in: ' + rebuildWhy(how)
-      : 'Restarting the sandbox, so that it uses the new sign-in…')
+      ? 'Rebuilding the sandbox, so that it uses the new ' + credentialOf(how) + ': ' + rebuildWhy(how)
+      : 'Restarting the sandbox, so that it uses the new ' + credentialOf(how) + '…')
     signInShown.restarting = true
     showCheckNow()
     let job

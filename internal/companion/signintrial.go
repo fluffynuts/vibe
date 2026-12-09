@@ -23,6 +23,10 @@ type SignInTrial struct {
 	Busy func() []string
 	// Refused keeps a refusal met mid-turn as the sandbox's last check: the newest word on its sign-in. Nil means it isn't kept.
 	Refused func()
+	// Answered keeps a turn that answered as the sandbox's last check, so a check that failed (a blip at start-up) no longer
+	// stands beside prompts that answer (review #207). Called as the turn's result is taken in, under the conversation's lock:
+	// it mustn't block, or call back into the page. Nil means it isn't kept.
+	Answered func()
 }
 
 var signInTrialFeature = feature{func(s *Server) bool { return s.cfg.SignInTrial != nil },
@@ -86,7 +90,7 @@ func (s *Server) signInRestart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A sign-in reaches the agent only once the sandbox is rebuilt, whatever its mode: a restart after one never mended it (every
-	// run on a Windows VM, 2026-12-09), a rebuild always did. A key stored on the card, sbx hands at once: a restart does.
+	// run on a Windows VM, 2026-12-09), a rebuild always did. A key stored on the card reaches the agent with a restart.
 	rebuild := req.Rebuild || req.SignedIn
 	if busy := s.runningBesidesTheAgent(); len(busy) > 0 && !req.Anyway {
 		writeJSON(w, http.StatusConflict, map[string]interface{}{"error": "restarting the sandbox would stop what is running in it", "busy": busy, "rebuild": rebuild})

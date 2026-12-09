@@ -180,6 +180,11 @@ func signInTrialFor(name, agent, target string, kept profileChoice) *companion.S
 		Refused: func() {
 			trials.record(name, signin.Trial{State: signin.TrialRefused, Detail: "Anthropic refused the agent's credentials (401) during a turn"})
 		},
+		Answered: func() {
+			if last, ok := trials.of(name); !ok || last.State != signin.TrialWorks {
+				trials.record(name, signin.Trial{State: signin.TrialWorks})
+			}
+		},
 	}
 }
 

@@ -880,7 +880,7 @@ keeps the credential it started with: signing in replaces sbx's (a key becomes y
 on with the old one. So a sign-in whose check doesn't then answer (refused, or failing some other way: a sandbox still on its
 old credential doesn't always say it is refused) rebuilds the sandbox, then tries again (a minute or two; the agent's memories
 are kept): a restart never brought a sign-in to the agent, a rebuild always did. A new key still refused restarts it instead,
-sbx handing a key at once; when
+a restart being enough to bring a key to the agent; when
 that would stop something (work the agent left running, a terminal session, the page's own vibe's included, a shell opened with `vibe -c`) the card says what, with **Restart anyway** (**Rebuild anyway** for a rebuild).
 sbx fixes how it hands a sandbox its credential when it makes the sandbox, and one made while sbx held an API key is handed
 that key for good (its `SBX_CRED_ANTHROPIC_MODE` is `apikey`), whatever you sign in with. A key still refused, or failing

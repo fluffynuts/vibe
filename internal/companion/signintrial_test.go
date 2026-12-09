@@ -185,7 +185,7 @@ func TestASignInOnASandboxMadeForAnAPIKeyRebuildsIt(t *testing.T) {
 
 // A sign-in reaches the agent only once its sandbox is rebuilt, whatever the sandbox's mode: in every run on a Windows VM
 // (2026-12-09, four with mode none, besides those with apikey) a restart after a sign-in never mended the agent, and a rebuild
-// always did, so the restart is no longer tried first. A key stored on the card is handed by sbx at once: a restart does.
+// always did, so the restart is no longer tried first. A key stored on the card reaches the agent with a restart.
 func TestASignInRebuildsTheSandboxWhateverItsModeAndAKeyRestartsIt(t *testing.T) {
 	for _, c := range []struct {
 		body    string

@@ -1585,3 +1585,42 @@ func TestATurnWhoseCredentialsAreRefusedSaysSoOfTheSignIn(t *testing.T) {
 		t.Fatal("the refusal wasn't handed on as the sign-in's")
 	}
 }
+
+// A turn that answers is the sandbox's latest word on its sign-in too: a check that failed (a blip at start-up) stood as a red
+// Check failed and a banner beside prompts that answered, with nothing to clear it but another check (review #207).
+func TestATurnThatAnswersSaysSoOfTheSignIn(t *testing.T) {
+	f := &fakeAgent{}
+	told := make(chan struct{}, 1)
+	s := New(Config{Sandbox: "box", Token: token, Port: testPort, StartAgent: f.start,
+		SignInTrial: &SignInTrial{Answered: func() { told <- struct{}{} }}})
+	send(t, s, "/api/conversation/send", `{"prompt":"please say hi"}`)
+	idle(t, s)
+	select {
+	case <-told:
+	default:
+		t.Fatal("the answer wasn't handed on as the sign-in's by the time the turn was done")
+	}
+}
+
+// A refused turn isn't an answer.
+func TestARefusedTurnIsNotSaidToHaveAnswered(t *testing.T) {
+	f := &fakeAgent{release: make(chan struct{}), refuse: true}
+	defer close(f.release)
+	answered := make(chan struct{}, 1)
+	refused := make(chan struct{}, 1)
+	s := New(Config{Sandbox: "box", Token: token, Port: testPort, StartAgent: f.start,
+		SignInTrial: &SignInTrial{Answered: func() { answered <- struct{}{} }, Refused: func() { refused <- struct{}{} }}})
+	send(t, s, "/api/conversation/send", `{"prompt":"please say hi"}`)
+	idle(t, s)
+	select {
+	case <-refused:
+	case <-time.After(5 * time.Second):
+		t.Fatal("not refused")
+	}
+	// The hook is called as the turn's result is taken in, before the turn is done: idle, it has been called if it ever was.
+	select {
+	case <-answered:
+		t.Error("a refused turn was handed on as an answer")
+	default:
+	}
+}

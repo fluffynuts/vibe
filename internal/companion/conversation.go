@@ -127,6 +127,8 @@ type conversation struct {
 	modeInForce, modeRefused string
 	// onRefused is told when a turn's credentials are refused (see SignInTrial.Refused); nil for none.
 	onRefused func()
+	// onAnswered is told when a turn answers (see SignInTrial.Answered); nil for none.
+	onAnswered func()
 	// modeAsked is the mode that agent had been asked for when it said it was in modeInForce.
 	modeAsked   string
 	cancelStart context.CancelFunc
@@ -826,6 +828,9 @@ func (c *conversation) line(raw []byte) string {
 			c.add("done", ended, nil)
 		} else {
 			c.add("done", "", nil)
+			if told := c.onAnswered; told != nil && !head.IsError {
+				told()
+			}
 		}
 		c.answering, c.stopping, c.compacting, c.refused = false, false, false, false
 		c.armIdle()
