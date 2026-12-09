@@ -17,6 +17,7 @@ import (
 	"vibe/internal/layout"
 	"vibe/internal/pathresolve"
 	"vibe/internal/sbxrun"
+	"vibe/internal/signin"
 	"vibe/internal/state"
 	"vibe/internal/termtitle"
 )
@@ -59,9 +60,14 @@ func finish(lay layout.Layout, args cliargs.Args, name string) error {
 		// ending after that is the sandbox going away under it, where one
 		// ending before never had a sandbox to lose.
 		var reached atomic.Bool
-		go nudgeOnStart(lay, name, func() { reached.Store(true) })
+		go nudgeOnStart(lay, name, func() {
+			reached.Store(true)
+			go trySignInFromTerminalAtStart(lay, name)
+		})
 		setAttached(true)
-		code, err = sbxrun.Run(name, session.StopRequested())
+		ends, attachmentEnded := hold.attachmentEnds(session.StopRequested())
+		code, err = sbxrun.Run(name, ends)
+		attachmentEnded()
 		setAttached(false)
 		if err != nil || stopAsked() {
 			break
@@ -186,13 +192,18 @@ func stoppedUnderSession(name string, code int, reached bool) bool {
 // has invalid claims: token is expired" to go on. A check that can't be made
 // says nothing — it's only ever a hint.
 func warnIfClockIsOff() {
-	skew, err := clockskew.Skew()
-	if err != nil {
-		return
-	}
-	if w := clockskew.Warning(skew); w != "" {
+	if w := clockWarning(); w != "" {
 		note("WARNING: %s", w)
 	}
+}
+
+// clockWarning says what is wrong with this machine's clock, or "" when it is right or can't be checked.
+func clockWarning() string {
+	skew, err := clockskew.Skew()
+	if err != nil {
+		return ""
+	}
+	return clockskew.Warning(skew)
 }
 
 // remindOfInstructions says, as the session starts, where the user's
@@ -219,4 +230,17 @@ func remindOfInstructions(lay layout.Layout, name string) {
 	if len(used) > 0 {
 		note("agent instructions: %s", strings.Join(used, ", "))
 	}
+}
+
+// trySignInFromTerminalAtStart tries a Claude sandbox's agent as a headless start does, quietly: without it, the Sign-in card
+// of a terminal session's page went by the sign-in files alone, and said "Signed in" over a key Anthropic refuses.
+func trySignInFromTerminalAtStart(lay layout.Layout, name string) {
+	if recordedAgent(lay.Home, name, "claude") != "claude" {
+		return
+	}
+	inst, found, err := state.Load(lay.Home, name)
+	if err != nil || !found {
+		return
+	}
+	trySignInQuietlyAtStart(name, profileChoice{lay: lay, profile: inst.Profile}, func(ctx context.Context) signin.Trial { return trySignIn(ctx, name) })
 }

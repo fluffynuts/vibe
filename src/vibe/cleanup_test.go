@@ -336,7 +336,9 @@ func TestWhatEachSandboxOffersToDo(t *testing.T) {
 		{"being rebuilt", inventorySandbox{inst: base, inSbx: true, running: true, attached: true, rebuilding: "rebuilding sandbox 'a'"}, ""},
 		{"folder gone, stopped", inventorySandbox{inst: base, inSbx: true, folderGone: true}, ""},
 		{"running", inventorySandbox{inst: base, inSbx: true, running: true}, "stop startvibe rebuild"},
-		{"stopped, out of date", inventorySandbox{inst: base, inSbx: true, outOfDate: "changed"}, "start startvibe rebuild update"},
+		// Start is vibe's, which starts the sandbox too: a sandbox started alone has no page, and sbx stops it again about a
+		// minute later with nothing attached, so it isn't offered.
+		{"stopped, out of date", inventorySandbox{inst: base, inSbx: true, outOfDate: "changed"}, "startvibe rebuild update"},
 	} {
 		if got := strings.Join(sandboxActions(tc.s, "mine"), " "); got != tc.want {
 			t.Errorf("%s: actions = %q, want %q", tc.name, got, tc.want)

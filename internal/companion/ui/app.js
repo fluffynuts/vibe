@@ -1087,6 +1087,20 @@
       state.signin = !!res.body.signin
       state.signinStart = !!res.body.signinStart
       state.signinKey = !!res.body.signinKey
+      state.signinTrial = !!res.body.signinTrial
+      state.agentTrial = res.body.agentTrial || null
+      renderSignInNotice(signInShown.parts || {})
+      // A trial that answered since the card was read (the start's takes seconds, and the card is read as the page opens) has
+      // it read again: only on a new answer, as each read asks sbx.
+      const trialSays = JSON.stringify(state.agentTrial)
+      // "checking" says nothing new of sbx: the card says it is checking without asking sbx again.
+      const checking = (state.agentTrial || {}).state === 'checking'
+      if (signInShown.trialSays !== undefined && trialSays !== signInShown.trialSays && state.signin && signInShown.asked) {
+        if (!checking) loadSignIn(true)
+        else if (signInShown.parts) renderSignInPart('signin-agent', signInShown.agent, { state: 'checking', detail: 'trying the agent with a tiny prompt…', manual: [] }, 'agent')
+      }
+      showCheckNow()
+      signInShown.trialSays = trialSays
       state.packages = res.body.packages
       state.packageSync = res.body.packageSync
       $('admin-signin').hidden = !state.signin
@@ -1101,7 +1115,7 @@
       state.attention = res.body.attention || {}
       renderPackagesWaiting(res.body.packagesWaiting || 0)
       renderSyncWaiting(res.body.packagesToFetch || 0)
-      renderStaleWaiting(res.body.packagesStale || 0, res.body.packagesStaleProjects || [])
+      renderStaleWaiting(res.body.packagesStale || 0, res.body.packagesStaleProjects || [], true)
       state.blockedHosts = res.body.blockedHosts
       state.blockedAt = res.body.blockedAt
       noteBlocked(state.blockedHosts, state.blockedAt)
@@ -4064,21 +4078,36 @@
   const CODE_PATIENCE_POLLS = 15
   // How soon after a look at the sign-ins a failed prompt asks for another.
   const SIGNIN_RECHECK_MS = 10000
-  const SIGNIN_WORDS = { 'signed-in': ['Signed in', 'ok'], 'signed-out': ['Signed out', 'bad'], 'needs-policy': ['Needs a network policy', 'bad'], unknown: ['Unknown', ''], unsupported: ['Not checked', ''] }
+  const SIGNIN_WORDS = { 'signed-in': ['Signed in', 'ok'], 'signed-out': ['Signed out', 'bad'], refused: ['Refused', 'bad'], 'check-failed': ['Check failed', 'bad'], 'needs-rebuild': ['Needs a rebuild', 'bad'], checking: ['Checking…', ''], 'needs-policy': ['Needs a network policy', 'bad'], unknown: ['Unknown', ''], unsupported: ['Not checked', ''] }
 
   function renderSignInPart(id, name, part, kind) {
     const [word, cls] = SIGNIN_WORDS[part.state] || SIGNIN_WORDS.unknown
     const box = $(id)
     const steps = (part.manual || []).map((line) => el('li', { text: line }))
-    const go = state.signinStart && part.state === 'signed-out'
+    const go = state.signinStart && (part.state === 'signed-out' || part.state === 'refused' || part.state === 'check-failed')
       ? el('button', { type: 'button', class: 'signin-go', 'data-kind': kind, text: 'Sign in', disabled: signInShown.watching, onclick: () => startSignIn(kind) })
-      : null
+      : state.admin && part.state === 'needs-rebuild' && !signInShown.offering
+        ? el('button', { type: 'button', class: 'signin-rebuild', text: 'Rebuild now', disabled: signInShown.watching || signInShown.restarting, onclick: () => restartForSignIn({ rebuild: true }) })
+        : null
     box.replaceChildren(...[
       el('div', { class: 'signin-head' }, el('strong', { text: name }), el('span', { class: 'pill ' + cls, text: word }), go),
       part.detail ? el('p', { class: 'note muted', text: part.detail }) : null,
       kind === 'agent' && state.signinKey ? signInKeyOption() : null,
+      kind === 'agent' && state.signinTrial ? signInTrialOption() : null,
       steps.length ? el('details', {}, el('summary', { text: 'Do it yourself' }), el('ol', { class: 'steps' }, ...steps)) : null,
     ].filter(Boolean))
+  }
+
+  // Whether each start tries the agent with a tiny prompt: what claude auth status can't say, whether Anthropic takes its
+  // credential. About 600 tokens a start, so it can be turned off; kept in the profile.
+  function signInTrialOption() {
+    const box = el('input', { type: 'checkbox', checked: signInShown.trialAtStart !== false })
+    box.addEventListener('change', async () => {
+      const res = await api('/api/signin/trial/at-start', { method: 'POST', body: JSON.stringify({ on: box.checked }) })
+      if (!res.ok) { box.checked = !box.checked; signInProblem("Couldn't keep that: " + (res.body.error || 'HTTP ' + res.status)); return }
+      signInShown.trialAtStart = box.checked
+    })
+    return el('label', { class: 'signin-trial' }, box, ' Try the agent with a tiny prompt each time vibe starts the sandbox (about 600 tokens), so a refused key or a lapsed sign-in is found before you send anything')
   }
 
   // The other way to sign Claude in: an API key, for someone who has one and not a subscription. It is kept in sbx, which hands
@@ -4104,13 +4133,24 @@
       run: async () => {
         input.value = '' // not left on the page, whatever comes of it
         const res = await api('/api/signin/apikey', { method: 'POST', body: JSON.stringify({ key }) })
-        if (res.ok) loadSignIn()
+        if (res.ok) afterCredentialChange(false)
         return res
       },
     })
   }
 
+  // offerBar puts an offer's button on a line of its own below what it says, as the card's other buttons are.
+  const offerBar = (button) => el('span', { class: 'bar signin-offer' }, button)
+
+  // offeringBelowTheCard notes that the message below the card offers a restart or rebuild, which is then the only one: the card's
+  // own Rebuild now (for a sandbox that needs one) would only say the same again, and seemed to do nothing.
+  function offeringBelowTheCard() {
+    signInShown.offering = true
+    for (const b of $('signin-agent').querySelectorAll('.signin-rebuild')) b.remove()
+  }
+
   function signInProblem(text) {
+    signInShown.offering = false
     const status = $('signin-status')
     status.textContent = text
     status.hidden = !text
@@ -4118,18 +4158,34 @@
 
   // The conversation says when sign-in is needed, as it is there that a prompt would fail: sbx's own first (nothing starts
   // without it), then the agent's. What could not be told is not said: only what is known to be signed out.
+  // The last trial of the agent (in the page's state, from vibe: no sbx asked) knows better than the card's reading of claude auth
+  // status, which only says a credential is set.
   function renderSignInNotice(parts) {
-    const docker = (parts.docker || {}).state === 'signed-out'
-    const agent = (parts.agentSignIn || {}).state === 'signed-out'
-    const name = parts.agent || 'The agent'
-    $('convo-signin').hidden = !(docker || agent)
-    $('convo-signin-text').textContent = docker
-      ? 'sbx is not signed in to Docker, so nothing can start. Sign in from the Admin tab.'
-      : name + ' is not signed in, so it cannot answer yet. Sign in from the Admin tab.'
+    const text = signInNoticeText(parts)
+    $('convo-signin').hidden = !text
+    $('convo-signin-text').textContent = text
   }
 
-  async function loadSignIn() {
-    if (signInShown.checking) return
+  // signInNoticeText is what the Conversation tab says of the sign-ins, '' when nothing is known to be wrong.
+  function signInNoticeText(parts) {
+    const agentPart = parts.agentSignIn || {}
+    const trial = state.agentTrial || {}
+    const name = parts.agent || 'The agent'
+    if ((parts.docker || {}).state === 'signed-out') return 'sbx is not signed in to Docker, so nothing can start. Sign in from the Admin tab.'
+    if (agentPart.state === 'needs-rebuild') return name + " can't use the sign-in sbx holds until this sandbox is rebuilt (it was made while sbx held an API key). Rebuild it from the Admin tab's Sign-in card."
+    if (agentPart.state === 'refused' || trial.state === 'refused') return name + "'s credentials were refused by Anthropic, so it cannot answer. Sign in again, or set a working API key, from the Admin tab."
+    if (agentPart.state === 'signed-out' || trial.state === 'signed-out') return name + ' is not signed in, so it cannot answer yet. Sign in from the Admin tab.'
+    if (trial.state === 'failed') return name + "'s last check failed, so prompts may fail too" + (trial.detail ? ': ' + trial.detail : '') + '. The Admin tab\'s Sign-in card can sign it in again, or check it again.'
+    if (agentPart.state === 'check-failed') return name + "'s last check failed, so prompts may fail too. The Admin tab's Sign-in card says what it found, and can sign it in again."
+    return ''
+  }
+
+
+  // afterward: asked for while a read is under way (by a trial that answered meanwhile), it reads again once that ends, rather
+  // than being dropped, as the read under way may have the card as it was before the answer. Other asks during one are the same
+  // ask, and are dropped: each read asks sbx.
+  async function loadSignIn(afterward) {
+    if (signInShown.checking) { if (afterward === true) signInShown.again = true; return }
     signInShown.checking = true
     signInShown.asked = true
     signInShown.lastCheck = Date.now()
@@ -4142,6 +4198,10 @@
         return
       }
       signInProblem('')
+      if (state.signinTrial) {
+        const trial = await api('/api/signin/trial')
+        if (trial.ok) { signInShown.trialAtStart = trial.body.atStart !== false; if (trial.body.last) noteTrial(trial.body.last) }
+      }
       signInShown.agent = res.body.agent || 'the agent'
       signInShown.parts = res.body
       renderSignInPart('signin-docker', 'Docker (sbx)', res.body.docker || { state: 'unknown' }, 'docker')
@@ -4151,13 +4211,57 @@
       signInProblem("Couldn't check: " + (e && e.message ? e.message : 'the host did not answer'))
     } finally {
       signInShown.checking = false
-      $('signin-check').disabled = false
+      // A check under way (Check now's, or the start-up's) keeps it off: a second would run beside it.
+      showCheckNow()
       cardLoaded('signin')
     }
+    if (signInShown.again) { signInShown.again = false; return loadSignIn() }
     // A sign-in begun before this page was opened (or reloaded) is picked up, not lost.
     if (state.signinStart && !signInShown.watching) await followSignIn(true)
   }
-  $('signin-check').addEventListener('click', loadSignIn)
+  // Check now tries the agent first, where the page can (about 600 tokens, only when asked), so the card says what is so, not only
+  // that a credential is set.
+  // checkNowOff says whether Check now is off: while a check runs (Check now's, or the start-up's), and while the agent is being
+  // signed in or the sandbox restarted or rebuilt, when a check could only find what is about to change.
+  function checkNowOff() {
+    const job = adminView.data && adminView.data.job
+    return !!signInShown.trying || !!signInShown.checking || !!signInShown.restarting ||
+      (state.agentTrial || {}).state === 'checking' ||
+      !!(signInShown.job && signInShown.job.running) ||
+      !!(job && job.running && (UNAVAILABLE_WHILE[job.kind] || job.kind === 'restart' || job.kind === 'stop'))
+  }
+
+  function showCheckNow() { $('signin-check').disabled = checkNowOff() }
+
+  // noteTrial keeps a check's answer the page has itself, as the one its card shows: the state poll, finding the same answer,
+  // doesn't take it for a new one and read the card again (each read is several sbx calls).
+  function noteTrial(trial) {
+    state.agentTrial = trial
+    signInShown.trialSays = JSON.stringify(trial)
+  }
+
+  async function checkSignInNow() {
+    if (state.signinTrial) {
+      $('signin-check').disabled = true
+      signInShown.trying = true
+      signInProblem('Trying the agent with a tiny prompt…')
+      if (signInShown.parts) renderSignInPart('signin-agent', signInShown.agent, { state: 'checking', detail: 'trying the agent with a tiny prompt…', manual: [] }, 'agent')
+      let problem = ''
+      try {
+        const res = await api('/api/signin/trial', { method: 'POST', body: '{}', timeout: 120000 })
+        if (res.ok) noteTrial(res.body)
+        else problem = "Couldn't try the agent: " + (res.body.error || 'HTTP ' + res.status)
+      } catch (e) {
+        problem = "Couldn't try the agent: " + (e && e.message ? e.message : 'the host did not answer')
+      } finally {
+        signInShown.trying = false
+      }
+      signInProblem(problem)
+      if (problem) { showCheckNow(); return }
+    }
+    await loadSignIn()
+  }
+  $('signin-check').addEventListener('click', checkSignInNow)
   $('convo-signin-open').addEventListener('click', () => select('admin'))
 
   async function startSignIn(kind) {
@@ -4194,14 +4298,140 @@
     showSignInJob(job)
     if (job.done) {
       signInShown.watching = false
-      if (job.ok) {
+      if (job.ok && job.kind === 'agent' && state.signinTrial) {
+        // Tried at once: a sign-in can finish and still leave the agent refused (a key sbx holds is used before it), and the
+        // last trial's refusal would otherwise stand.
+        await afterCredentialChange(true)
+      } else if (job.ok) {
         loadSignIn()
-        // Signed in, the next thing is to prompt the agent, which isn't obvious to someone new: go there, if still here.
-        if (job.kind === 'agent' && state.tab === 'admin' && state.conversation) {
-          toast('Signed in. You can prompt the agent now.')
-          select('conversation')
-        }
+        if (job.kind === 'agent') signedInGoOn()
       }
+    }
+  }
+
+  // afterCredentialChange tries the agent after a sign-in (signedIn) or a key stored on the card. A sandbox keeps the credential
+  // it started with, so one still refused is restarted to use the new one (at once, unless that would stop something running in
+  // it), then tried again; the host rebuilds it instead where a restart can't do (see signInRestart). After a sign-in, a check
+  // that fails some other way goes on to the restart too: a sandbox made for an API key, on the old credential still, can fail
+  // without a 401 ("couldn't verify your sign-in"), and only the host's rebuild mends it.
+  async function afterCredentialChange(signedIn) {
+    await checkSignInNow()
+    const found = (state.agentTrial || {}).state
+    if (found === 'works') { if (signedIn) signedInGoOn(); return }
+    if (found === 'refused' || signedIn) await restartForSignIn({ signedIn })
+  }
+
+  // REBUILD_WHY is why a sandbox is rebuilt rather than restarted: sbx fixes how it hands the agent its credential when it makes
+  // the sandbox, and one made while it held an API key is handed that key for good.
+  const REBUILD_WHY = 'this sandbox was made while sbx held an API key, and sbx hands it that key until it is rebuilt (a minute or two; the agent\'s memories are kept).'
+  // REBUILD_AFTER_RESTART is why, for a rebuild asked for after a restart didn't mend the agent: no API key is known of then.
+  const REBUILD_AFTER_RESTART = 'a restart didn\'t mend it, and a rebuild gives the sandbox the credential sbx holds now (a minute or two; the agent\'s memories are kept).'
+
+  // restartForSignIn asks the host to restart the sandbox (or rebuild it, asked for outright with rebuild, or chosen by the host
+  // after a sign-in), saying what that would stop first, then tries the agent again.
+  // REBUILD_FOR_SIGN_IN is why a sign-in leads to a rebuild: a restart never brought one to the agent, a rebuild always did.
+  const REBUILD_FOR_SIGN_IN = 'a sandbox only takes up a new sign-in when it is rebuilt (a minute or two; the agent\'s memories are kept).'
+  // credentialOf is what a restart or rebuild is for: a sign-in, or a key stored on the card (which a restart brings to the agent).
+  const credentialOf = (how) => (how.signedIn ? 'sign-in' : 'key')
+  const rebuildWhy = (how) => (how.afterRestart ? REBUILD_AFTER_RESTART : how.signedIn ? REBUILD_FOR_SIGN_IN : REBUILD_WHY)
+
+  async function restartForSignIn(how) {
+    const body = {}
+    for (const k of ['signedIn', 'rebuild', 'anyway']) if (how[k]) body[k] = true
+    let res
+    try {
+      // The host reads the sandbox's credential mode first, which is an sbx call: given time, as sbx can be slow.
+      res = await api('/api/signin/restart', { method: 'POST', body: JSON.stringify(body), timeout: 60000 })
+    } catch (e) {
+      signInProblem("Couldn't restart the sandbox: " + (e && e.message ? e.message : 'the host did not answer'))
+      return
+    }
+    if (res.status === 409 && Array.isArray(res.body.busy)) {
+      const rebuild = !!res.body.rebuild
+      const found = (state.agentTrial || {}).state === 'refused' ? 'Anthropic still refuses the agent: ' : "The agent isn't using the new " + credentialOf(how) + ' yet: '
+      const why = found + (rebuild
+        ? rebuildWhy(how) + ' A rebuild stops '
+        : 'this sandbox uses the credential it started with, and restarting it uses the new one. A restart stops ')
+      const status = $('signin-status')
+      status.replaceChildren(
+        el('span', { text: why + res.body.busy.join(', ') + '.' }),
+        offerBar(el('button', { type: 'button', text: rebuild ? 'Rebuild anyway' : 'Restart anyway', onclick: () => restartForSignIn(Object.assign({}, how, { anyway: true })) })))
+      status.hidden = false
+      offeringBelowTheCard()
+      return
+    }
+    const what = (res.body && res.body.rebuild) ? 'rebuild' : 'restart'
+    if (!res.ok) { signInProblem("Couldn't " + what + ' the sandbox: ' + (res.body.error || 'HTTP ' + res.status)); return }
+    signInProblem(what === 'rebuild'
+      ? 'Rebuilding the sandbox, so that it uses the new ' + credentialOf(how) + ': ' + rebuildWhy(how)
+      : 'Restarting the sandbox, so that it uses the new ' + credentialOf(how) + '…')
+    signInShown.restarting = true
+    showCheckNow()
+    let job
+    try { job = await adminJobDone() } finally { signInShown.restarting = false; showCheckNow() }
+    if (job && job.unanswered) {
+      signInProblem('vibe stopped answering while the sandbox was ' + (what === 'rebuild' ? 'rebuilt' : 'restarted') +
+        '. Once it answers again, the Admin tab says what state the sandbox is in, and Check now tries the agent.')
+      return
+    }
+    if (job && (job.error || job.cancelled)) {
+      signInProblem('The ' + what + (job.cancelled ? ' was cancelled' : ' failed: ' + job.error) + '. The Admin tab says what state the sandbox is in.')
+      return
+    }
+    await checkSignInNow()
+    const trial = state.agentTrial || {}
+    if (trial.state === 'works') {
+      toast(what === 'rebuild' ? 'The sandbox was rebuilt, and the agent answers.' : 'The sandbox restarted, and the agent answers.')
+      if (how.signedIn) signedInGoOn()
+    } else if (trial.state === 'signed-out') {
+      signInProblem('After the ' + what + ", the agent isn't signed in: sign in again.")
+    } else if (what === 'restart') {
+      // Only a refusal is Anthropic's: any other failure is said as what it is. Either way a restart that didn't do is
+      // followed by a rebuild, the only thing seen to mend a sandbox still failing after a sign-in.
+      const found = trial.state === 'refused'
+        ? 'Anthropic still refuses the agent after a restart.'
+        : 'After the restart, the check of the agent still fails' + (trial.detail ? ' (' + trial.detail + ')' : '') + '.'
+      const status = $('signin-status')
+      status.replaceChildren(
+        el('span', { text: found + ' Rebuilding the sandbox gives it the credential sbx holds now (a minute or two; the agent\'s memories are kept). If sbx holds an API key, set a working one, or remove it with `sbx secret rm anthropic -f` and sign in.' }),
+        offerBar(el('button', { type: 'button', text: 'Rebuild now', onclick: () => restartForSignIn({ signedIn: how.signedIn, rebuild: true, afterRestart: true }) })))
+      status.hidden = false
+      offeringBelowTheCard()
+    } else if (trial.state === 'refused') {
+      signInProblem('Anthropic still refuses the agent after a rebuild. If sbx holds an API key, set a working one, or remove it with `sbx secret rm anthropic -f` and sign in, then Check now.')
+    } else {
+      signInProblem('After the rebuild, the check of the agent still fails' + (trial.detail ? ' (' + trial.detail + ')' : '') + ': sign in again from the card, or Check now to try again.')
+    }
+  }
+
+  // ADMIN_UNANSWERED_POLLS is how many looks at the job in a row may go unanswered (a minute's) before adminJobDone gives up.
+  const ADMIN_UNANSWERED_POLLS = 40
+
+  // adminJobDone waits for the Admin tab's job (a restart, a rebuild) to end, looking every 1.5 s, and gives it as it ended
+  // (its error, or that it was cancelled; null when there is none), or { unanswered: true } when the host hasn't answered for a
+  // minute. It waits as long as the job runs and the host answers: the host only warns of one running long (a big rebuild),
+  // and that warning is said here meanwhile.
+  async function adminJobDone() {
+    for (let unanswered = 0; unanswered < ADMIN_UNANSWERED_POLLS;) {
+      try {
+        const res = await api('/api/admin')
+        if (res.ok) {
+          unanswered = 0
+          const job = res.body.job
+          if (!(job && job.running)) return job || null
+          if (job.warning) signInProblem(job.warning)
+        } else unanswered++
+      } catch (e) { unanswered++ }
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+    }
+    return { unanswered: true }
+  }
+
+  // Signed in, the next thing is to prompt the agent, which isn't obvious to someone new: go there, if still here.
+  function signedInGoOn() {
+    if (state.tab === 'admin' && state.conversation) {
+      toast('Signed in. You can prompt the agent now.')
+      select('conversation')
     }
   }
 
@@ -4243,6 +4473,7 @@
   function showSignInJob(job) {
     const box = $('signin-job')
     signInShown.job = job
+    showCheckNow()
     const late = signInShown.codeSent && signInShown.sentPolls >= CODE_PATIENCE_POLLS
     const key = JSON.stringify([job, signInShown.codeSent, late])
     if (key === signInShown.lastJob && !box.hidden) return
@@ -4276,8 +4507,9 @@
       if (job.code) parts.push(el('p', {}, 'Code: ', el('code', { text: job.code })))
       if (job.kind === 'agent') {
         parts.push(el('div', { class: 'bar' },
-          el('input', { type: 'password', autocomplete: 'off', placeholder: 'the code it showed', 'aria-label': 'The code the sign-in showed', onkeydown: (ev) => { if (ev.key === 'Enter') sendSignInCode() } }),
-          el('button', { type: 'button', class: 'signin-send', text: 'Send code', onclick: sendSignInCode })))
+          el('input', { type: 'password', autocomplete: 'off', placeholder: 'the code it showed', 'aria-label': 'The code the sign-in showed', onkeydown: (ev) => { if (ev.key === 'Enter') sendSignInCode() },
+            oninput: (ev) => { ev.target.parentNode.querySelector('.signin-send').disabled = !ev.target.value.trim() } }),
+          el('button', { type: 'button', class: 'signin-send', text: 'Send code', disabled: true, onclick: sendSignInCode })))
       }
       parts.push(cancel)
     } else if (job.ok) {
@@ -4759,12 +4991,43 @@
   // staleNames is the projects the notice is about, "(unknown)" for a vibe that doesn't say.
   const staleNames = (projects) => (projects.length ? projects : ['(unknown)'])
 
-  function renderStaleWaiting(count, projects) {
+  // staleTidy is the agent's tidy-up, once asked for: under way while its turn runs (tidying); its turn over, what it left not yet
+  // known (ended: the host scans the workspace only every 10 s, so the page asks for a scan when the turn ends, and decides from
+  // it; scanning while that is asked); then what it left (tidied: the projects still stale), said until they change. The notice
+  // says which, so that it doesn't read as if the ask went unheard.
+  const staleTidy = { tidying: false, ended: false, scanning: false, tidied: false, left: '' }
+
+  // renderStaleWaiting draws the notice for count packages stale in projects; fresh says they are from a scan made after a turn's
+  // end before it (the one asked for then; or, if that ask failed, the next state poll's).
+  function renderStaleWaiting(count, projects, fresh) {
     Object.assign(staleNow, { count, projects })
+    const which = JSON.stringify(projects)
+    if (fresh && staleTidy.ended && !staleTidy.scanning) Object.assign(staleTidy, { tidying: false, ended: false, tidied: count > 0, left: which })
+    if (count === 0 || (staleTidy.tidied && which !== staleTidy.left)) Object.assign(staleTidy, { tidying: false, ended: false, tidied: false })
     const dismissed = dismissedStale()
     $('convo-stale').hidden = count === 0 || staleNames(projects).every((name) => dismissed.includes(name))
     $('convo-stale').title = projects.join('\n')
-    if (count) $('convo-stale-text').textContent = staleText(count, projects)
+    $('convo-stale-ask').hidden = staleTidy.tidying
+    $('convo-stale-dismiss').hidden = staleTidy.tidying
+    if (!count) return
+    $('convo-stale-text').textContent = staleTidy.tidying
+      ? 'The agent is tidying up the restored packages, so the generated files name your package cache…'
+      : staleTidy.tidied
+        ? "The agent's tidy-up didn't reach every project (one outside the solution it restored, perhaps). " + staleText(count, projects)
+        : staleText(count, projects)
+  }
+
+  // staleTurnEnded is the end of the agent's turn: a tidy-up asked for in it is over, and a scan asked for now says what it left.
+  async function staleTurnEnded() {
+    if (!staleTidy.tidying) return
+    Object.assign(staleTidy, { ended: true, scanning: true })
+    let scan = null
+    try {
+      const res = await api('/api/packages/sync/check', { method: 'POST', body: '{}' })
+      if (res.ok) scan = res.body
+    } catch (e) { /* the next state poll decides instead */ }
+    staleTidy.scanning = false
+    if (scan) renderStaleWaiting(scan.stale || 0, Array.isArray(scan.staleProjects) ? scan.staleProjects : [], true)
   }
 
   function dismissStale() {
@@ -4785,6 +5048,10 @@
     const draft = input.value
     await deliverPrompt(TIDY_PROMPT)
     if (draft) { input.value = draft; promptChanged() }
+    if (convo.running) {
+      Object.assign(staleTidy, { tidying: true, tidied: false })
+      renderStaleWaiting(staleNow.count, staleNow.projects)
+    }
   }
 
   function describeRequest(r) {
@@ -4961,6 +5228,7 @@
 
   function renderAdmin(data) {
     adminView.data = data
+    showCheckNow()
     const st = data.status || {}
     const job = data.job
     const busy = !!(job && job.running)
@@ -6313,7 +6581,6 @@
   // What each action is called on its button, and what it asks first (none:
   // it just runs). The terminal's way is given too, as every action's is.
   const MANAGE_ACTIONS = {
-    start: { label: 'Start' },
     stop: { label: 'Stop…', ask: (name, isProfile, row) => row.attached ? {
       title: 'Stop sandbox ' + name + ', and the vibe attached to it?',
       text: "The vibe working in it ends first, saving the agent's memories — and with it, its terminal session, or its page if it was started with --headless. Then the sandbox stops.",
@@ -6325,7 +6592,8 @@
       title: 'Rebuild sandbox ' + name + '?',
       text: "It's destroyed and made again from its profile, which takes a few minutes, and left running or stopped as it was. The agent's memories are kept; anything installed by hand, or kept outside its folder, goes.",
       command: 'vibe -r <its folder>' }) },
-    startvibe: { label: 'Start vibe…', power: 'start' },
+    // Starting is vibe's, the sandbox with it: a sandbox started alone has no page, and sbx stops it again a minute later.
+    startvibe: { label: 'Start…', power: 'start' },
     restartvibe: { label: 'Restart vibe…', power: 'restart' },
     update: { label: 'Update…', ask: (name, isProfile) => ({
       title: 'Bring ' + (isProfile ? 'profile ' + name + ' and its sandboxes' : 'sandbox ' + name) + ' up to date?',
@@ -7080,11 +7348,37 @@
         console.warn("vibe couldn't tell which paths are files it can show:", err.message)
       }
     }
-    for (const n of nodes) {
-      if (!n.isConnected || !files.has(n.dataset.path)) continue
-      const at = n.dataset.from ? { from: Number(n.dataset.from), to: Number(n.dataset.to) } : null
-      n.replaceWith(fileRef(n.dataset.path, n.dataset.label || n.textContent, !n.dataset.label, at))
+    const left = drawFileRefs(nodes, (path) => files.has(path) ? path : null)
+    // A name without its folder (the agent's "update-info.ts", beside "local-tasks/update-version.ts") is looked for apart, and
+    // after: the host walks the workspace for it, which must never hold up the paths' buttons. Where it found one file of that
+    // name, the name shows that file.
+    const names = Array.from(new Set(left.map((n) => n.dataset.path).filter((p) => p && !/[\\/]/.test(p))))
+    if (!names.length) return
+    const found = new Map()
+    for (let i = 0; i < names.length; i += FILES_PER_ASK) {
+      try {
+        const res = await api('/api/workspace-files/named?' + names.slice(i, i + FILES_PER_ASK).map((p) => 'name=' + encodeURIComponent(p)).join('&'))
+        if (res.ok && res.body.found && typeof res.body.found === 'object') {
+          for (const [name, at] of Object.entries(res.body.found)) if (typeof at === 'string') found.set(name, at)
+        } else console.warn("vibe couldn't look for files by name:", res.body && res.body.error)
+      } catch (err) {
+        console.warn("vibe couldn't look for files by name:", err.message)
+      }
     }
+    drawFileRefs(left, (path) => found.get(path) || null)
+  }
+
+  // drawFileRefs makes each of nodes whose path where gives a file a button showing that file, and gives back those it didn't.
+  function drawFileRefs(nodes, where) {
+    const left = []
+    for (const n of nodes) {
+      const path = where(n.dataset.path)
+      if (!n.isConnected) continue
+      if (!path) { left.push(n); continue }
+      const at = n.dataset.from ? { from: Number(n.dataset.from), to: Number(n.dataset.to) } : null
+      n.replaceWith(fileRef(path, n.dataset.label || n.textContent, !n.dataset.label, at))
+    }
+    return left
   }
 
   // fileRef is a path the agent named, as a button showing that file over the conversation. It is never a
@@ -7870,10 +8164,25 @@
     }
   }
 
+  // refusedNote says that the API refused the agent's credentials (an API key that sbx holds is wrong, or a sign-in no longer
+  // good), so vibe stopped the turn rather than let the agent retry for minutes, and what to do about it.
+  function refusedNote(at) {
+    const fix = 'If sbx holds an API key for it, set a working one, or remove it with `sbx secret rm anthropic -f` and sign in; then send your prompt again.'
+    if (state.signinStart) {
+      convoNote('error', "Anthropic refused the agent's credentials (401), so the turn was stopped. Sign in again from the Admin tab. " + fix, at)
+      $('convo-log').lastElementChild.append(el('button', { type: 'button', class: 'small ghost', text: 'Open Sign-in', onclick: () => select('admin') }))
+      if (Date.now() - signInShown.lastCheck > SIGNIN_RECHECK_MS) loadSignIn()
+    } else {
+      convoNote('error', "Anthropic refused the agent's credentials (401), so the turn was stopped. In a terminal, run vibe in the sandbox's folder and sign in there with /login. " + fix, at)
+    }
+  }
+
   function showEvent(ev) {
     if (ev.kind === 'reset') { $('convo-log').replaceChildren(); convo.ticks.clear(); convo.group = null }
     else if (ev.kind === 'user') { convo.lastPrompt = ev.text || ''; userNote(ev) }
-    else if (ev.kind === 'agent') showAgent(ev.agent, ev.at, ev.text === 'stopped')
+    // A turn vibe stopped for refused credentials ends with the agent's own errors, which the refusal above says better.
+    else if (ev.kind === 'agent') showAgent(ev.agent, ev.at, ev.text === 'stopped' || ev.text === 'refused')
+    else if (ev.kind === 'refused') refusedNote(ev.at)
     else if (ev.kind === 'note') convoNote('meta', ev.text || '', undefined, ev.seq)
     else if (ev.kind === 'denied') deniedNote(ev)
     // What vibe said it was doing, no longer so (the sandbox is up): gone, not left to be read as current.
@@ -7938,6 +8247,7 @@
     // What the agent ran is known now, and what was chosen has been used.
     if (ended && state.choice) choiceTurnEnded()
     if (ended) reviewTurnEnded()
+    if (ended) staleTurnEnded()
     // A prompt sent while the agent answers is taken into its turn, as the console does.
     $('convo-send').disabled = false
     // Only while it answers: what it has left running in the background is offered once the stop has taken effect (offerToStopTasks).

@@ -52,13 +52,21 @@ const (
 	AdminReCompose = "recompose" // compose its profile afresh, then rebuild, as vibe -C
 	AdminRestore   = "restore"   // put a backup of its profile back, then re-compose
 	AdminMemories  = "memories"  // copy the agent's memories out now
+	// AdminRestart stops the sandbox and starts it again: a sandbox keeps the credential it started with, so a sign-in that
+	// changed sbx's is only used after one (see signInRestart).
+	AdminRestart = "restart"
 )
 
 // adminKinds are the actions, and whether each takes the sandbox away from
 // under the agent.
 var adminKinds = map[string]bool{
 	AdminStart: false, AdminStop: true, AdminReInit: true, AdminReCompose: true, AdminRestore: true, AdminMemories: false,
+	AdminRestart: true,
 }
+
+// TakesTheSandboxAway says whether the Admin tab's action kind stops or removes the sandbox for a while (a stop, a restart, a
+// rebuild): what the host does on its own (the page's wake) leaves it alone until the action ends.
+func TakesTheSandboxAway(kind string) bool { return adminKinds[kind] }
 
 // adminSlow is, for each action, many times how long it normally takes.
 // Past it, the tab says the action may be stuck and what to check — and
@@ -67,6 +75,7 @@ var adminKinds = map[string]bool{
 var adminSlow = map[string]time.Duration{
 	AdminStart: 3 * time.Minute, AdminStop: 3 * time.Minute, AdminMemories: 3 * time.Minute,
 	AdminReInit: 15 * time.Minute, AdminReCompose: 15 * time.Minute, AdminRestore: 15 * time.Minute,
+	AdminRestart: 6 * time.Minute,
 }
 
 // AdminAction is an action the tab asked for.
@@ -77,6 +86,8 @@ type AdminAction struct {
 	// Backup is which backup to put back, for AdminRestore: an ID from
 	// AdminStatus.Backups.
 	Backup string `json:"backup,omitempty"`
+	// ForSignIn says it is a restart or rebuild for a sign-in, after which the page checks the agent itself (see signInRestart).
+	ForSignIn bool `json:"forSignIn,omitempty"`
 }
 
 // AdminStatus is the sandbox as the Admin tab shows it.
@@ -316,6 +327,7 @@ func (s *Server) Cancel() []string {
 var adminWords = map[string]string{
 	AdminStart: "the Admin tab's start", AdminStop: "the Admin tab's stop", AdminReInit: "the Admin tab's rebuild",
 	AdminReCompose: "the Admin tab's re-compose", AdminRestore: "the Admin tab's restore", AdminMemories: "the Admin tab's memory save",
+	AdminRestart: "the restart for a new sign-in",
 }
 
 func (s *Server) runJob(ctx context.Context, job *adminJob, slow time.Duration, do func(ctx context.Context, log func(string)) error) {

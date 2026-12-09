@@ -48,6 +48,9 @@ type fakeAgent struct {
 	firstPromptReached, firstPromptGate chan struct{}
 	promptsGiven                        int
 	killErr                             error // what Kill says
+	// refuse makes each turn report the API refusing its credentials (as Claude does while it retries a refused key), then wait for
+	// release or an interrupt.
+	refuse bool
 }
 
 func (f *fakeAgent) start(ctx context.Context, session string, onLine func([]byte)) (Agent, error) {
@@ -167,6 +170,9 @@ func (p *fakeProc) run() {
 				// It fails before it has answered.
 				p.err = p.f.err
 				return
+			}
+			if p.f.refuse {
+				p.say(`{"type":"system","subtype":"api_retry","attempt":3,"max_retries":10,"retry_delay_ms":2323,"error_status":401,"error":"authentication_failed","session_id":"` + p.id() + `"}`)
 			}
 			stopped := false
 			if p.f.release != nil {
@@ -504,6 +510,29 @@ func TestStoppingInterruptsTheTurnLeavingTheAgentAndSaysSo(t *testing.T) {
 	idle(t, s)
 	if n := f.count(&f.starts); n != 1 {
 		t.Errorf("%d agents started: the stopped one answers the next prompt", n)
+	}
+}
+
+// A turn whose credentials the API refuses (Claude says so as it retries, for minutes) is stopped at once, and said to have been
+// refused, not stopped by the user: retrying a refused key gets nowhere (the user, with a rubbish key in sbx).
+func TestATurnWhoseCredentialsAreRefusedIsStoppedAndSaidSo(t *testing.T) {
+	f := &fakeAgent{release: make(chan struct{}), refuse: true}
+	defer close(f.release)
+	s := converseServer(f)
+	send(t, s, "/api/conversation/send", `{"prompt":"please say hi"}`)
+	p := idle(t, s)
+	var kinds []string
+	for _, e := range p.Events {
+		kinds = append(kinds, e.Kind+":"+e.Text)
+	}
+	if !slices.Contains(kinds, "refused:") {
+		t.Errorf("events %q: want the refusal said", kinds)
+	}
+	if last := p.Events[len(p.Events)-1]; last.Kind != "done" || last.Text != "refused" {
+		t.Errorf("last event = %+v: want the turn ended as refused, not as stopped by the user", last)
+	}
+	if f.count(&f.interrupts) != 1 || f.count(&f.kills) != 0 {
+		t.Errorf("interrupts %d, kills %d: the turn is interrupted, the agent left", f.count(&f.interrupts), f.count(&f.kills))
 	}
 }
 
@@ -1537,5 +1566,61 @@ func TestABackgroundTaskLabelledAfterItWasListedIsKeptWithItsLabel(t *testing.T)
 	}
 	if len(kept.Tasks) != 1 || kept.Tasks[0].Label != "Wait for PR #43's CI to finish" {
 		t.Errorf("kept %+v, want the task with its label", kept.Tasks)
+	}
+}
+
+// A refusal met mid-turn is the sandbox's latest word on its sign-in: it is handed on as a check that was refused, so the card,
+// the Conversation tab's notice and the next wake don't go on by a check that worked before the key went bad.
+func TestATurnWhoseCredentialsAreRefusedSaysSoOfTheSignIn(t *testing.T) {
+	f := &fakeAgent{release: make(chan struct{}), refuse: true}
+	defer close(f.release)
+	told := make(chan struct{}, 1)
+	s := New(Config{Sandbox: "box", Token: token, Port: testPort, StartAgent: f.start,
+		SignInTrial: &SignInTrial{Refused: func() { told <- struct{}{} }}})
+	send(t, s, "/api/conversation/send", `{"prompt":"please say hi"}`)
+	idle(t, s)
+	select {
+	case <-told:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the refusal wasn't handed on as the sign-in's")
+	}
+}
+
+// A turn that answers is the sandbox's latest word on its sign-in too: a check that failed (a blip at start-up) stood as a red
+// Check failed and a banner beside prompts that answered, with nothing to clear it but another check (review #207).
+func TestATurnThatAnswersSaysSoOfTheSignIn(t *testing.T) {
+	f := &fakeAgent{}
+	told := make(chan struct{}, 1)
+	s := New(Config{Sandbox: "box", Token: token, Port: testPort, StartAgent: f.start,
+		SignInTrial: &SignInTrial{Answered: func() { told <- struct{}{} }}})
+	send(t, s, "/api/conversation/send", `{"prompt":"please say hi"}`)
+	idle(t, s)
+	select {
+	case <-told:
+	default:
+		t.Fatal("the answer wasn't handed on as the sign-in's by the time the turn was done")
+	}
+}
+
+// A refused turn isn't an answer.
+func TestARefusedTurnIsNotSaidToHaveAnswered(t *testing.T) {
+	f := &fakeAgent{release: make(chan struct{}), refuse: true}
+	defer close(f.release)
+	answered := make(chan struct{}, 1)
+	refused := make(chan struct{}, 1)
+	s := New(Config{Sandbox: "box", Token: token, Port: testPort, StartAgent: f.start,
+		SignInTrial: &SignInTrial{Answered: func() { answered <- struct{}{} }, Refused: func() { refused <- struct{}{} }}})
+	send(t, s, "/api/conversation/send", `{"prompt":"please say hi"}`)
+	idle(t, s)
+	select {
+	case <-refused:
+	case <-time.After(5 * time.Second):
+		t.Fatal("not refused")
+	}
+	// The hook is called as the turn's result is taken in, before the turn is done: idle, it has been called if it ever was.
+	select {
+	case <-answered:
+		t.Error("a refused turn was handed on as an answer")
+	default:
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"vibe/internal/cliargs"
 	"vibe/internal/layout"
 	"vibe/internal/running"
+	"vibe/internal/sbxrun"
 	"vibe/internal/state"
 )
 
@@ -158,5 +159,35 @@ func TestRunStillRefusesHeadlessWithWhatItCantFollow(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "mutually exclusive") || !strings.Contains(err.Error(), "--re-init, --re-create and --re-compose") {
 			t.Errorf("run(%v) = %v, want a refusal saying what --headless goes with", argv, err)
 		}
+	}
+}
+
+// A start gets sbx ready first (a sign-in, maybe signing out and in again) and then goes on with what was asked: the user
+// asked to start a sandbox, not to sign in, and mustn't have to type vibe again.
+func TestAStartGoesOnAfterSbxIsGotReady(t *testing.T) {
+	lay, inst, calls := rebuildableSandbox(t)
+	t.Setenv("VIBE_HOME", lay.Home)
+	headless := standInForHeadless(t, calls)
+	readied := 0
+	was := getSbxReady
+	getSbxReady = func() { readied++ }
+	t.Cleanup(func() { getSbxReady = was })
+	if err := run([]string{"--headless", "--name", "box", inst.Target}); err != nil {
+		t.Fatalf("run = %v", err)
+	}
+	if readied != 1 || headless.started != 1 {
+		t.Errorf("sbx got ready %d times, then the start was made %d times: want once each", readied, headless.started)
+	}
+}
+
+// From the page's start on, nobody is asked to sign sbx in: the page asks sbx on its own, and a terminal session may hold the
+// terminal; a sign-in offered then would land over either.
+func TestStartingThePageStopsSignInsBeingOffered(t *testing.T) {
+	lay := updateLayout(t)
+	t.Cleanup(func() { sbxrun.SetSignIn(nil) })
+	sbxrun.SetSignIn(func() bool { t.Error("offered"); return false })
+	startCompanion(lay, cliargs.Args{}, "no-such-sandbox")
+	if sbxrun.CanOfferSignIn() {
+		t.Error("the sign-in is still offered once the page has started")
 	}
 }

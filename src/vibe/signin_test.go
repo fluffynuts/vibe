@@ -21,6 +21,9 @@ type fakeSignIn struct {
 	status     string
 	statusErr  error
 	agentAsked bool
+	held       string
+	heldErr    error
+	heldAsked  bool
 }
 
 func (f *fakeSignIn) check(agent string) signin.Status {
@@ -31,7 +34,39 @@ func (f *fakeSignIn) check(agent string) signin.Status {
 			f.agentAsked = true
 			return f.mode, f.status, f.statusErr
 		},
+		held: func(context.Context) (string, error) {
+			f.heldAsked = true
+			return f.held, f.heldErr
+		},
 	})
+}
+
+// A sandbox made while sbx held an API key, read after sbx was given a sign-in, needs a rebuild: claude says it is signed in,
+// and every prompt fails (the card said "Signed in" over it, on the VM 2026-12-08).
+func TestASandboxMadeForAKeyNeedsARebuildOnceSbxHoldsASignIn(t *testing.T) {
+	f := &fakeSignIn{sbxOut: "[]", running: true, runningOK: true, mode: "apikey", status: `{"loggedIn": true, "email": "me@x.org"}`,
+		held: "  SCOPE   TYPE   NAME   SECRET\n  (global)   service   anthropic   (oauth configured)\n"}
+	if got := f.check("claude"); got.AgentPart.State != signin.NeedsRebuild {
+		t.Fatalf("got %+v", got.AgentPart)
+	}
+}
+
+// What sbx holds is asked only of a sandbox made for an API key: for any other it changes nothing, and each ask is an sbx call.
+func TestWhatSbxHoldsIsAskedOnlyForASandboxMadeForAKey(t *testing.T) {
+	f := &fakeSignIn{sbxOut: "[]", running: true, runningOK: true, mode: "oauth", status: `{"loggedIn": true}`}
+	f.check("claude")
+	if f.heldAsked {
+		t.Error("sbx was asked what it holds for a sandbox made for a sign-in")
+	}
+}
+
+// Not being able to ask sbx what it holds is said, beside what was read.
+func TestWhatSbxHoldsThatCouldNotBeAskedIsSaid(t *testing.T) {
+	f := &fakeSignIn{sbxOut: "[]", running: true, runningOK: true, mode: "apikey", status: `{"loggedIn": true}`, heldErr: errors.New("sbx timed out")}
+	got := f.check("claude")
+	if got.AgentPart.State != signin.SignedIn || !strings.Contains(got.AgentPart.Detail, "sbx timed out") {
+		t.Fatalf("got %+v", got.AgentPart)
+	}
 }
 
 func TestBothAreReadWhenSbxIsSignedInAndTheSandboxRuns(t *testing.T) {

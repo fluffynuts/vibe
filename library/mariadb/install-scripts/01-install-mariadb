@@ -1,6 +1,8 @@
 #!/bin/sh
-# vibe: description: Install MariaDB (a MySQL-compatible server, from Debian) and the file utility
+# vibe: description: Install MariaDB and the file utility
 # vibe: user: 0
+# Install MariaDB (a MySQL-compatible server, from Debian) and the file utility
+#
 # The image is Debian, which has no Oracle MySQL: default-mysql-server is MariaDB under the
 # MySQL names (mysqld, mysql and mysqladmin are all there), and its install sets up the data
 # folder. For Oracle's own MySQL, see the mysql-8.4 feature.

@@ -75,6 +75,9 @@ func doCreateOrAttach(lay layout.Layout, args cliargs.Args, name, target string)
 		return noSandboxForHeadless(name, target)
 	}
 	profile := resolveProfileName(args, target)
+	if !toldNoSandbox.Load() {
+		noteAs(noSandboxNotice(lay, name, profile))
+	}
 	// The agent first: which features a new profile is offered depends on it.
 	defaultAgent, err := defaultAgentFor(lay, profile)
 	if err != nil {
@@ -295,20 +298,25 @@ func createSandbox(ctx context.Context, lay layout.Layout, name, target, profile
 	}
 
 	output := actionOutput()
-	if err := sbxrun.Create(ctx, sbxrun.CreateOpts{
-		Name:    name,
-		KitDir:  kitDir,
-		Memory:  memSize,
-		CPUs:    cpus,
-		Publish: publishArgs,
-		Env:     env,
-		Agent:   agent,
-		Target:  target,
-		Mounts:  mounts,
-		NoInput: !sbxMayAsk,
-		Output:  output,
-		// A page's log would otherwise be silent for as long as the build takes (minutes, with Playwright or .NET).
-		StillWorking: stillWorking(output, name),
+	if output == nil && sbxMayAsk && canAskOnTerminal() {
+		readyToCreate()
+	}
+	if err := createOnceMore(ctx, name, func() error {
+		return sbxrun.Create(ctx, sbxrun.CreateOpts{
+			Name:    name,
+			KitDir:  kitDir,
+			Memory:  memSize,
+			CPUs:    cpus,
+			Publish: publishArgs,
+			Env:     env,
+			Agent:   agent,
+			Target:  target,
+			Mounts:  mounts,
+			NoInput: !sbxMayAsk,
+			Output:  output,
+			// A page's log would otherwise be silent for as long as the build takes (minutes, with Playwright or .NET).
+			StillWorking: stillWorking(output, name),
+		})
 	}); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -318,7 +326,7 @@ func createSandbox(ctx context.Context, lay layout.Layout, name, target, profile
 			note("  the kit sbx was given is kept for a look: %s", filepath.Join(kept, "spec.yaml"))
 			note("  only the latest is kept for '%s'; it goes when the sandbox is next made, and you can delete it yourself once vibe is up", name)
 		}
-		return err
+		return endWithBannerIfRestartPending(err)
 	}
 	forgetFailedKit(name)
 

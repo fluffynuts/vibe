@@ -18,6 +18,12 @@ const (
 	Unknown     State = "unknown"
 	NeedsPolicy State = "needs-policy"
 	Unsupported State = "unsupported"
+	// Refused is a credential that is set, which Anthropic refused when the agent was tried with it (see Trial).
+	Refused State = "refused"
+	// CheckFailed is an agent whose last check ended in an error that wasn't a refusal: it can't be taken to answer.
+	CheckFailed State = "check-failed"
+	// Checking is a trial of the credential under way (see Trial): what it finds isn't known yet.
+	Checking State = "checking"
 )
 
 // Part is the sign-in of one thing (Docker for sbx, or the agent): its state, who or why in Detail, and the commands
@@ -58,6 +64,10 @@ func Docker(out string, err error, timedOut bool) Part {
 		part.Detail = "sbx didn't answer in time. Its waiting is often for the system wallet (keyring) to be unlocked: unlock it, and check again."
 	case strings.Contains(lower, "not signed in"):
 		part.State = SignedOut
+	// sbx blames the network for a session it can't refresh, but the token it holds has expired: only signing in mends it.
+	case strings.Contains(lower, "failed to refresh token") && strings.Contains(lower, "token is expired"):
+		part.State = SignedOut
+		part.Detail = "sbx's sign-in to Docker has expired."
 	case strings.Contains(lower, "choose the network policy") || strings.Contains(lower, "operation cancelled by user") ||
 		strings.Contains(lower, "network policy has not been initialized"):
 		part.State = NeedsPolicy

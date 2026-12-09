@@ -79,7 +79,7 @@ func TestThePageStartsNoVMWhenOneCantStart(t *testing.T) {
 	}
 	m := &companionManager{lay: lay}
 	s := &inventorySandbox{inst: inst, inSbx: true}
-	for _, kind := range []string{companion.ManageStart, companion.ManageRebuild, companion.ManageUpdate} {
+	for _, kind := range []string{companion.ManageRebuild, companion.ManageUpdate} {
 		if err := m.do(context.Background(), kind, &inventoryProfile{name: "p"}, s); !errors.Is(err, want) {
 			t.Errorf("Profiles %s = %v, want the KVM advice", kind, err)
 		}

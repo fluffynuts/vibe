@@ -433,7 +433,7 @@ func mergeSettingsIntoTheKits(setup Doc) (Doc, error) {
 		out["install"] = append(append([]interface{}{}, asList(setup["install"])...), Doc{
 			"command":     settingsMergeScript(strings.TrimSpace(content)),
 			"user":        "1000",
-			"description": "Merge vibe's settings (such as its deny rules) into the agent's settings.json",
+			"description": "Merge vibe's settings into the agent's settings.json",
 		})
 		return out, nil
 	}

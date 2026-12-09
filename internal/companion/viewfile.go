@@ -1,6 +1,7 @@
 package companion
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -9,7 +10,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
+	"time"
 	"unicode/utf8"
 
 	"vibe/internal/review"
@@ -203,9 +206,110 @@ func (s *Server) workspaceFileHandler(w http.ResponseWriter, r *http.Request) {
 // workspaceFilesHandler says which of the paths asked for (path=, repeated)
 // are files of the workspace the page can show.
 func (s *Server) workspaceFilesHandler(w http.ResponseWriter, r *http.Request) {
-	files := viewableFiles(s.cfg.Workspace, r.URL.Query()["path"])
+	asked := r.URL.Query()["path"]
+	files := viewableFiles(s.cfg.Workspace, asked)
 	if files == nil {
 		files = []string{}
 	}
-	writeJSON(w, http.StatusOK, map[string][]string{"files": files})
+	writeJSON(w, http.StatusOK, map[string]interface{}{"files": files})
+}
+
+// workspaceNamedHandler says (found) where each file named without its folder (name=, repeated) is, when the workspace has one
+// file of that name. It is asked apart from which paths are files, as it walks the workspace.
+func (s *Server) workspaceNamedHandler(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]interface{}{"found": s.foundByName(r.Context(), r.URL.Query()["name"])})
+}
+
+// filesNamedIn is review.FilesNamed: a variable for tests.
+var filesNamedIn = review.FilesNamed
+
+// namesKeptFor is how long the files a name was found to have are kept: a page names the same files message after message,
+// and each look is a walk of the workspace, while a file made since is found once it has passed.
+const namesKeptFor = 10 * time.Second
+
+// namesSeen is what names were found to be, and when; and when the workspace was last found to be in no repository.
+type namesSeen struct {
+	mu           sync.Mutex
+	paths        map[string][]string
+	at           map[string]time.Time
+	notRepoSince time.Time
+}
+
+// foundByName is, for each name in asked with no folder that isn't a file at the workspace's top, the one file of that name
+// the workspace has, which the page can show: an agent names the second of two files in one folder by its name alone
+// ("update-info.ts", beside "local-tasks/update-version.ts"). A name two files have isn't guessed at, nor is one in what git
+// ignores. What a name was found to be is kept for namesKeptFor, and so is a workspace being in no repository (which finds
+// none, quietly, until it is in one: a git init is seen once the while is past). A look that fails is said in the log, unless
+// it was the page going away.
+func (s *Server) foundByName(ctx context.Context, asked []string) map[string]string {
+	if len(asked) > maxCheckedPaths {
+		asked = asked[:maxCheckedPaths]
+	}
+	workspace := s.cfg.Workspace
+	there := map[string]bool{}
+	for _, p := range viewableFiles(workspace, asked) {
+		there[p] = true
+	}
+	var names []string
+	for _, p := range asked {
+		if !there[p] && p != "" && !strings.ContainsAny(p, `/\`) && p != "." && p != ".." {
+			names = append(names, p)
+		}
+	}
+	seen := &s.namesSeen
+	seen.mu.Lock()
+	if seen.paths == nil {
+		seen.paths, seen.at = map[string][]string{}, map[string]time.Time{}
+	}
+	now := s.clock()
+	notRepo := !seen.notRepoSince.IsZero() && now.Sub(seen.notRepoSince) <= namesKeptFor
+	var missing []string
+	for _, n := range names {
+		if at, ok := seen.at[n]; !notRepo && (!ok || now.Sub(at) > namesKeptFor) {
+			missing = append(missing, n)
+		}
+	}
+	seen.mu.Unlock()
+	if len(missing) > 0 {
+		paths, err := filesNamedIn(ctx, workspace, missing)
+		seen.mu.Lock()
+		switch {
+		case errors.Is(err, review.ErrNotRepository):
+			seen.notRepoSince = now
+		case err != nil:
+			if s.cfg.Log != nil && ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+				s.cfg.Log("looking for files by name in " + workspace + " failed: " + err.Error())
+			}
+		default:
+			seen.notRepoSince = time.Time{}
+			for n, at := range seen.at {
+				if now.Sub(at) > namesKeptFor {
+					delete(seen.at, n)
+					delete(seen.paths, n)
+				}
+			}
+			for _, n := range missing {
+				seen.paths[n], seen.at[n] = paths[n], now
+			}
+		}
+		seen.mu.Unlock()
+	}
+	// Each name's one file, if it has one, is looked at once the lock is let go: that opens files.
+	one := map[string]string{}
+	seen.mu.Lock()
+	if seen.notRepoSince.IsZero() {
+		for _, n := range names {
+			if ps := seen.paths[n]; len(ps) == 1 {
+				one[n] = ps[0]
+			}
+		}
+	}
+	seen.mu.Unlock()
+	found := map[string]string{}
+	for n, p := range one {
+		if len(viewableFiles(workspace, []string{p})) == 1 {
+			found[n] = p
+		}
+	}
+	return found
 }

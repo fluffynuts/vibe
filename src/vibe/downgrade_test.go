@@ -202,8 +202,8 @@ func TestApplyDowngradesStopsWhatRunsOnceAskedFirst(t *testing.T) {
 	if !reflect.DeepEqual(f.stopped, []string{"a"}) || !reflect.DeepEqual(steps, []string{"download vibe", "install vibe", "install sbx"}) {
 		t.Errorf("stopped %q, steps %q; want a stopped, then both installed", f.stopped, steps)
 	}
-	if len(f.asked) != 1 || !strings.Contains(f.asked[0], "Stop them all") {
-		t.Errorf("asked %q", f.asked)
+	if len(f.asked) != 2 || !strings.Contains(f.asked[0], "stop them all just before") || !strings.Contains(f.asked[1], "Stop them now") {
+		t.Errorf("asked %q; want asked before the download, and again before the install", f.asked)
 	}
 }
 
@@ -433,5 +433,29 @@ func TestOnlyTheSbxRowsChangeSbx(t *testing.T) {
 	}
 	if u, _, _, err := checkSbxUpgrade(); err != nil || u == nil || !u.changesSbx {
 		t.Errorf("checkSbxUpgrade = %+v, %v; want it to say it changes sbx", u, err)
+	}
+}
+
+// The question is about Docker SBX alone, as the upgrade's is: said no to, only sbx is left out, and vibe still goes back, so a
+// question (or its "no") naming vibe said what wasn't so (review #190). Going back on vibe alone asks nothing of what runs.
+func TestApplyDowngradesAsksAboutDockerSbxAlone(t *testing.T) {
+	vibeHome := filepath.Join(t.TempDir(), ".vibe")
+	f := &fakeRunning{plan: runningPlan("a"), answer: false}
+	chosen := []pendingUpgrade{
+		fetchedThen("vibe", nil, func() error { return nil }),
+		changingSbx(fetchedThen("sbx", nil, func() error { return nil })),
+	}
+	if err := applyDowngrades(vibeHome, chosen, time.Now(), f.work()); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.asked) != 1 || !strings.Contains(f.asked[0], "Docker SBX") || strings.Contains(f.asked[0], "vibe and") {
+		t.Errorf("asked %q: want one question, about Docker SBX alone", f.asked)
+	}
+	g := &fakeRunning{plan: runningPlan("a"), answer: false}
+	if err := applyDowngrades(vibeHome, []pendingUpgrade{fetchedThen("vibe", nil, func() error { return nil })}, time.Now(), g.work()); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.asked) != 0 {
+		t.Errorf("going back on vibe alone asked %q", g.asked)
 	}
 }

@@ -21,6 +21,7 @@ import (
 
 	"vibe/internal/proc"
 	"vibe/internal/sbxfind"
+	"vibe/internal/sbxrun"
 )
 
 // Runner runs `sbx` with args and returns its stdout. Tests swap it for a
@@ -34,6 +35,7 @@ var ErrNotSignedIn = errors.New("sbx is not signed in to Docker — run 'sbx log
 // Exec is the Runner that runs the real sbx.
 func Exec(ctx context.Context, args ...string) ([]byte, error) {
 	cmd := proc.CommandContext(ctx, sbxfind.Path(), args...)
+	cmd.Dir = sbxrun.WorkingDir()
 	var out, errOut bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errOut

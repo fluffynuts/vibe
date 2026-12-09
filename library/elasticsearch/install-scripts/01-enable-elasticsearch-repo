@@ -1,6 +1,8 @@
 #!/bin/sh
-# vibe: description: Add the Elastic apt repository (and curl, gpg and certificates it needs, if the image lacks them)
+# vibe: description: Add the Elastic apt repository
 # vibe: user: 0
+#
+# Add the Elastic apt repository (and curl, gpg and certificates it needs, if the image lacks them)
 LOG="${ELASTIC_SETUP_LOG:-/tmp/sbx-setup.log}"
 CA_BUNDLE="${ELASTIC_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}"
 echo "--- elasticsearch repo $(date -Is)" >>"$LOG"

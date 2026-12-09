@@ -1,6 +1,8 @@
 #!/bin/sh
-# vibe: description: Add the .NET 8 ASP.NET Core runtime so net8.0 tests can run (non-fatal)
+# vibe: description: Add the .NET 8 ASP.NET Core runtime (non-fatal)
 # vibe: user: 0
+#
+# Add the .NET 8 ASP.NET Core runtime so net8.0 tests can run (non-fatal)
 LOG="${DOTNET_INSTALL_LOG:-/tmp/sbx-setup.log}"
 echo "--- installing .NET 8 ASP.NET Core runtime $(date -Is)" >>"$LOG"
 # dotnet-install.sh is fetched with curl over https and its archive unpacked with tar: the image doesn't promise them.

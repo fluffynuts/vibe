@@ -95,7 +95,7 @@ func doInstall(lay layout.Layout, force bool, strategyValue string) error {
 		note("  WARNING: couldn't check the memory setting in %s: %s", pathresolve.Tilde(lay.HomePath("settings.yaml")), err)
 	}
 
-	binErr := installBinary()
+	binErr := installBinary(force)
 
 	if len(res.UpdatedCopies) > 0 {
 		note("")
@@ -195,9 +195,14 @@ func decideRetiredFile(rel, mine string) (bool, error) {
 // installed. A variable so tests can say either way.
 var sbxOnPath = sbxfind.Available
 
+// installSbxForOffer is doInstallSbx, apart for tests.
+var installSbxForOffer = doInstallSbx
+
 // offerSbxInstall, run after --install, offers to install Docker SBX when
-// sbx isn't on PATH, since vibe can't start a sandbox without it. With -f,
-// or no terminal to ask on, it only says how.
+// sbx isn't on PATH, since vibe can't start a sandbox without it. -f takes the
+// question's answer, yes, without asking, as it does for the Windows features
+// the same install switches on: it only said how, and a VM installed with -f
+// was left without sbx (2026-12-09). With no terminal to ask on, it only says how.
 func offerSbxInstall(force bool) error {
 	if sbxOnPath() {
 		return nil
@@ -206,15 +211,15 @@ func offerSbxInstall(force bool) error {
 		note("sbx was not found on your PATH — install it from %s", sbxinstall.Releases)
 		return nil
 	}
-	if force || !interactive() {
+	if !force && !interactive() {
 		note("sbx was not found on your PATH — 'vibe --install-sbx' installs it")
 		return nil
 	}
-	if !confirmDefault(false, true, "sbx was not found on your PATH — install now?") {
+	if !confirmDefault(force, true, "sbx was not found on your PATH — install now?") {
 		note("not installing sbx — 'vibe --install-sbx' installs it later")
 		return nil
 	}
-	return doInstallSbx(false)
+	return installSbxForOffer(force)
 }
 
 // installBinary copies the running executable to ~/.local/bin, creating
@@ -223,7 +228,8 @@ func offerSbxInstall(force bool) error {
 // shell with no explanation why. An existing one is replaced without
 // asking, by a release: installing or upgrading vibe is what --install is
 // for. A development build leaves an existing one alone.
-func installBinary() error {
+// With force (-f), a development build replaces an installed release without asking.
+func installBinary(force bool) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("locating vibe executable: %w", err)
@@ -256,10 +262,12 @@ func installBinary() error {
 	// a release — and leave 'vibe --upgrade' offering that release back.
 	// An installed development build has nothing to lose, though: leaving it is how an unpacked newer build went on running
 	// as the old one.
-	if replacing && vibe.Build == "" && !isDevelopmentVersion(installedVersion(dest)) {
-		note("  this is a development build (%s): leaving the vibe at %s as it is", vibe.String(), dest)
-		note("  to run this build from your PATH, copy %s there yourself", exe)
-		return warnIfNotOnPath(binDir, "vibe")
+	if replacing && vibe.Build == "" {
+		if installed := installedVersion(dest); !isDevelopmentVersion(installed) && !force && !confirmReplaceRelease(installed, dest) {
+			note("  this is a development build (%s): leaving the vibe at %s as it is", vibe.String(), dest)
+			note("  to run this build from your PATH, copy %s there yourself", exe)
+			return warnIfNotOnPath(binDir, "vibe")
+		}
 	}
 	if err := replaceFile(exe, dest); err != nil {
 		return fmt.Errorf("copying the vibe binary to %s: %w", dest, err)
@@ -270,6 +278,26 @@ func installBinary() error {
 		note("  copied the vibe binary to %s", dest)
 	}
 	return warnIfNotOnPath(binDir, "vibe")
+}
+
+// confirmReplaceRelease asks, on the terminal, whether a development build replaces the release installed at dest (installed
+// is what it says of itself): a tester unpacking a build wants it on their PATH, but the release goes. No, unless told yes;
+// with no terminal to ask on, it is left, as it always was. A variable for tests.
+var confirmReplaceRelease = func(installed, dest string) bool {
+	reader, closeFn, ok := ttyReader()
+	if !ok {
+		return false
+	}
+	defer closeFn()
+	what := "a release"
+	if installed != "" {
+		what = installed
+	}
+	question := fmt.Sprintf("replace %s at %s with this development build (%s)? 'vibe --upgrade' brings a release back", what, pathresolve.Tilde(dest), vibe.String())
+	fmt.Fprintf(os.Stderr, "vibe: %s [y/N] ", askText(question))
+	line, _ := reader.ReadString('\n')
+	line = strings.ToLower(strings.TrimSpace(line))
+	return line == "y" || line == "yes"
 }
 
 // installedVersion is what the vibe at path says of itself (its --version), or "" when it can't be run. A variable for tests.

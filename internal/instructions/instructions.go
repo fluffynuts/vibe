@@ -195,6 +195,25 @@ func WithPullRequestRule(merged, kit string) string {
 	return rule + "\n" + merged
 }
 
+// WithFilePathRule is merged with, ahead of it, the line telling an agent with reviews (a page) to name a file by its whole path
+// from the top of the folder it works in (the workspace, which the page resolves paths from: in a workspace below its
+// repository's top, a path from the repository's top is no button): the page makes such a path a button that shows the
+// file, and agents wrote the second of two files in one folder by its name alone ("local-tasks/a.ts and b.ts"). The page
+// finds a lone name when only one file has it, but not when two do. Up front, for the reason the copyable-blocks rule is.
+func WithFilePathRule(merged, kit string) string {
+	if !regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(ReviewsHeading) + `$`).MatchString(kit) {
+		return merged
+	}
+	const heading = "File paths (from vibe)"
+	rule := heading + "\n" + strings.Repeat("-", len(heading)) + "\n\n" +
+		"Name a file by its path from the top of the folder you work in (`local-tasks/update-info.ts`), in full each time, even " +
+		"beside another in the same folder: the page makes such a path a button that shows the user the file.\n"
+	if merged == "" {
+		return rule
+	}
+	return rule + "\n" + merged
+}
+
 // normalise gives text Unix line endings, whatever it was edited with.
 func normalise(text string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")

@@ -203,6 +203,8 @@ func keepAwakeStandIns(t *testing.T, running, startWorks bool) *int {
 	t.Cleanup(func() {
 		runningNow, startSandboxForPage = oldRunning, oldStart
 		stoppedOnPurpose.Store(false)
+		sandboxBeingChanged.Store(false)
+		sandboxGone.Store(false)
 		setAttached(false)
 	})
 	runningNow = func(context.Context, string) bool { return running }
@@ -262,6 +264,48 @@ func TestKeepingAwakeLeavesASandboxStoppedOnPurpose(t *testing.T) {
 	stoppedOnPurpose.Store(true)
 	if said := keepAwakeFor("box")(); *starts != 0 || said != "" {
 		t.Errorf("starts %d, said %q; want it left stopped", *starts, said)
+	}
+}
+
+// While the Admin tab rebuilds, re-composes, restores or restarts the sandbox, it is gone or stopped on purpose for a while:
+// the page waking it then tried to start one sbx had removed, and said "couldn't be started again for the page: … not found
+// … please report this" (seen on Windows, during a re-compose).
+func TestKeepingAwakeLeavesASandboxBeingChangedAlone(t *testing.T) {
+	starts := keepAwakeStandIns(t, false, true)
+	sandboxBeingChanged.Store(true)
+	if said := keepAwakeFor("box")(); *starts != 0 || said != "" {
+		t.Errorf("starts %d, said %q; want it left to the change under way", *starts, said)
+	}
+}
+
+// A rebuild from the page that failed after removing the sandbox (sbx couldn't unpack its image, on Windows 2026-12-09) leaves
+// none to wake: the job said so, and what to do. The page waking it then said "not found … sbx start: unknown command …
+// please report this", twice.
+func TestKeepingAwakeLeavesASandboxAFailedChangeTookAway(t *testing.T) {
+	starts := keepAwakeStandIns(t, false, true)
+	sandboxGone.Store(true)
+	if said := keepAwakeFor("box")(); *starts != 0 || said != "" {
+		t.Errorf("starts %d, said %q; want it left to the failed job's own word", *starts, said)
+	}
+}
+
+// A failed action that leaves no sandbox is noted as such; one that leaves it there (stopped, say) isn't.
+func TestAFailedActionThatLeavesNoSandboxNotesItGone(t *testing.T) {
+	old := sandboxExists
+	t.Cleanup(func() { sandboxExists = old; sandboxGone.Store(false) })
+	for _, there := range []bool{false, true} {
+		sandboxGone.Store(false)
+		sandboxExists = func(string) (bool, error) { return there, nil }
+		(&companionAdmin{name: "box"}).settle()
+		if sandboxGone.Load() == there {
+			t.Errorf("sandbox there: %v, noted gone: %v", there, sandboxGone.Load())
+		}
+	}
+	sandboxGone.Store(false)
+	sandboxExists = func(string) (bool, error) { return false, errors.New("sbx didn't answer") }
+	(&companionAdmin{name: "box"}).settle()
+	if sandboxGone.Load() {
+		t.Error("noted gone on sbx not answering")
 	}
 }
 

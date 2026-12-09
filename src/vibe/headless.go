@@ -11,6 +11,7 @@ import (
 	"vibe/internal/cliargs"
 	"vibe/internal/layout"
 	"vibe/internal/sbxrun"
+	"vibe/internal/signin"
 	"vibe/internal/state"
 	"vibe/internal/termtitle"
 )
@@ -61,7 +62,7 @@ func headless(lay layout.Layout, args cliargs.Args, name string) error {
 		if why != "" {
 			note("  sbx said: %s", why)
 		}
-		return fmt.Errorf("sandbox '%s' didn't start — 'sbx ls' says what state it is in", name)
+		return endWithBannerIfRestartPending(fmt.Errorf("sandbox '%s' didn't start — 'sbx ls' says what state it is in%s", name, rebootAdvice()))
 	}
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
@@ -82,8 +83,16 @@ func headless(lay layout.Layout, args cliargs.Args, name string) error {
 		startUpWork{
 			nudge: func() { nudgeOnStart(lay, name, func() {}) },
 			// Each time, as a rebuild can leave it logged out.
-			loggedOut: func() { warnIfAgentLoggedOut(name, recordedAgent(vibeHome, name, "claude")) },
-			author:    authors,
+			loggedOut: func() {
+				agent := recordedAgent(vibeHome, name, "claude")
+				warnIfAgentLoggedOut(name, agent)
+				if agent == "claude" {
+					if inst, found, err := state.Load(vibeHome, name); err == nil && found {
+						trySignInAtStart(name, profileChoice{lay: lay, profile: inst.Profile}, func(ctx context.Context) signin.Trial { return trySignIn(ctx, name) })
+					}
+				}
+			},
+			author: authors,
 		}.run()
 		select {
 		case <-hold.waiting():

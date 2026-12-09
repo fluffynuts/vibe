@@ -25,7 +25,10 @@ func powerStandIns(t *testing.T, claims []running.Claim, answering, known bool) 
 	old := agentAnswering
 	t.Cleanup(func() { agentAnswering = old })
 	agentAnswering = func(string, string) (bool, bool) { return answering, known }
-	return &powerDesk{lay: lay, claims: func(string, string) []running.Claim { return claims }, outOfDate: func(state.Instance) string { return "" }}, lay, rec.inst.Target
+	d := &powerDesk{lay: lay, claims: func(string, string) []running.Claim { return claims }, outOfDate: func(state.Instance) string { return "" }}
+	// An action's end is noted in the test's folder after Do returns: waited for before the folder is taken away (registered after it, so run before).
+	t.Cleanup(d.waiting.Wait)
+	return d, lay, rec.inst.Target
 }
 
 func TestAnIdleHeadlessVibeCanBeStoppedOrRestartedUnasked(t *testing.T) {
@@ -322,34 +325,67 @@ func TestWhileAnActionIsUnderWayNoOtherIsStartedAndEachActionSaysWhy(t *testing.
 	waitFor(t, func() bool { return d.Check("box").Actions[companion.PowerStop].OK })
 }
 
+// A process number says nothing once its process has ended: Windows gave a power action's number to sbx's own docker-docklet
+// minutes later, and the menu took sbx for the action for half an hour ("something is already being done"). An action is
+// running while its lock is held, or for a moment after it was asked for, before its vibe has taken the lock; a live process
+// with the number written in the file is nothing.
 func TestAnActionWhosePIDHasBeenReusedByAnotherProcessIsNotTakenForRunning(t *testing.T) {
 	d, lay, _ := powerStandIns(t, nil, false, true)
 	now := time.Now()
 	d.now = func() time.Time { return now }
-	// A live process (this one) whose number was noted long ago: the action it was has long since ended.
-	note := fmt.Sprintf("%d %d", os.Getpid(), now.Add(-2*powerActionLongest).Unix())
 	if err := os.MkdirAll(filepath.Join(lay.Home, "logs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(powerPidPath(lay.Home, "box"), []byte(note), 0o644); err != nil {
-		t.Fatal(err)
+	write := func(what string) {
+		t.Helper()
+		if err := os.WriteFile(powerLockPath(lay.Home, "box"), []byte(what), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.WriteFile(powerLogPath(lay.Home, "box"), []byte("=== started ===\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// This test's own process is alive: its number, written by an action that ended, is not that action.
+	write(fmt.Sprintf("running %d\n", os.Getpid()))
 	if _, _, running := d.Log("box", 0); running {
-		t.Error("a PID noted long ago, and now another process's, is taken for the action")
+		t.Error("a live process with the number written is taken for the action")
 	}
 	if !d.Check("box").Actions[companion.PowerStop].OK {
-		t.Error("stop is refused for an action that ended long ago")
+		t.Error("stop is refused for an action that ended")
 	}
-	fresh := fmt.Sprintf("%d %d", os.Getpid(), now.Unix())
-	os.WriteFile(powerPidPath(lay.Home, "box"), []byte(fresh), 0o644)
+	write(fmt.Sprintf("pending %d\n", now.Unix()))
 	if _, _, running := d.Log("box", 0); !running {
-		t.Error("a live action just started isn't taken for running")
+		t.Error("an action just asked for, its vibe not yet started, isn't taken for running")
+	}
+	write(fmt.Sprintf("pending %d\n", now.Add(-2*powerActionStartsWithin).Unix()))
+	if _, _, running := d.Log("box", 0); running {
+		t.Error("an action asked for long ago, whose vibe never took its lock, is taken for running")
 	}
 }
 
+// The vibe running a power action holds its lock for as long as it runs: the system lets it go when that process ends,
+// whatever its number becomes after.
+func TestTheVibeRunningAPowerActionHoldsItsLockWhileItRuns(t *testing.T) {
+	d, lay, _ := powerStandIns(t, nil, false, true)
+	if err := os.MkdirAll(filepath.Join(lay.Home, "logs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := powerLockPath(lay.Home, "box")
+	os.WriteFile(path, []byte("ended\n"), 0o644)
+	t.Setenv(powerLockEnv, path)
+	holdPowerAction()
+	if os.Getenv(powerLockEnv) != "" {
+		t.Error("the lock's path is left for what this vibe starts, which would take it for its own")
+	}
+	if powerActionLock == nil || !d.actionRunning("box") {
+		t.Fatal("an action whose vibe holds the lock isn't taken for running")
+	}
+	powerActionLock.Close()
+	powerActionLock = nil
+	if d.actionRunning("box") {
+		t.Error("an action whose vibe has let its lock go is taken for running")
+	}
+}
 func TestADeskSeesTheVibeItIsRunningInAsOneOfThoseHoldingTheFolder(t *testing.T) {
 	// The page's own sandbox: the vibe serving the page is the one to stop or restart, and Claims leaves it out as it is not "other".
 	d, lay, target := powerStandIns(t, nil, true, true)

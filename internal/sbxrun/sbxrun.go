@@ -34,7 +34,7 @@ func Available() bool {
 // Agents lists the agents sbx can run, read from the "Available agents:"
 // line of sbx run --help.
 func Agents() ([]string, error) {
-	out, err := proc.Command(sbxfind.Path(), "run", "--help").CombinedOutput()
+	out, err := command("run", "--help").CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("sbx run --help: %w", err)
 	}
@@ -67,6 +67,17 @@ func ParseAgents(help string) []string {
 // captureOutContext runs sbx with args and returns what it printed, stdout
 // and stderr together, killing sbx if ctx is cancelled.
 func captureOutContext(ctx context.Context, args ...string) (string, error) {
+	var said string
+	err := againAfterSignIn(ctx, func(ctx context.Context) (string, error) {
+		var err error
+		said, err = captureOnce(ctx, args...)
+		return said, err
+	})
+	return said, err
+}
+
+// captureOnce is captureOutContext without the sign-in offered: sbx run once.
+func captureOnce(ctx context.Context, args ...string) (string, error) {
 	cmd := cancellable(ctx, args...)
 	var out capped
 	cmd.Stdout = &out
@@ -78,7 +89,12 @@ func captureOutContext(ctx context.Context, args ...string) (string, error) {
 // captureSplitContext is captureOutContext, keeping what sbx prints on
 // stderr apart from stdout, for output that's read as data.
 func captureSplitContext(ctx context.Context, args ...string) (stdout, stderr string, err error) {
-	return split(cancellable(ctx, args...))
+	err = againAfterSignIn(ctx, func(ctx context.Context) (string, error) {
+		var err error
+		stdout, stderr, err = split(cancellable(ctx, args...))
+		return stderr, err
+	})
+	return stdout, stderr, err
 }
 
 // split runs cmd, giving what it printed on stdout and on stderr apart.
@@ -127,12 +143,26 @@ func (c *capped) run(cmd *exec.Cmd, others ...*capped) error {
 }
 
 // saying is err with what the command said on stderr, when it said
-// anything.
+// anything: put plainly first when it is sbx held up by its sign-in refresh.
 func saying(err error, stderr string) error {
 	if msg := strings.TrimSpace(stderr); err != nil && msg != "" {
-		return fmt.Errorf("%w: %s", err, msg)
+		return fmt.Errorf("%s%w: %s", heldUp(msg), err, msg)
 	}
 	return err
+}
+
+// heldUpText is what sbx says when another sbx process holds the lock on refreshing its Docker Hub sign-in for too long.
+const heldUpText = "refresh lock held by another process"
+
+// heldUp is, for what sbx said, the plain words for sbx held up by its sign-in refresh, to go before them: why it may be
+// (vibe can't tell which), and what to do, which is the user's. "" for anything else.
+func heldUp(said string) string {
+	if !strings.Contains(strings.ToLower(said), heldUpText) {
+		return ""
+	}
+	return "sbx is held up refreshing its Docker sign-in: another sbx process has it locked, maybe on a request stalled on the " +
+		"network, or waiting on the system keyring (gnome-keyring-daemon on Linux). Wait a moment and try again; if it lasts, " +
+		"check your network, and unlock or restart your keyring. sbx said: "
 }
 
 // runInherit runs sbx with stdio connected to the current process, returning
@@ -146,10 +176,30 @@ func runInherit(args ...string) (int, error) {
 // outright. Either way vibe gets to finish up (saving the agent's memories,
 // say) once sbx has gone.
 func runInheritUntil(stop <-chan struct{}, args ...string) (int, error) {
-	cmd := proc.Command(sbxfind.Path(), args...)
+	var code int
+	err := againAfterSignIn(context.Background(), func(context.Context) (string, error) {
+		var seen tail
+		var err error
+		code, err = runInheritOnce(stop, &seen, args...)
+		if err == nil && code != 0 {
+			err = failedCode(code)
+		}
+		return seen.String(), err
+	})
+	// A non-zero exit is said by the code alone, however wrapped (as a second failure after a sign-in is).
+	var ended failedCode
+	if errors.As(err, &ended) {
+		err = nil
+	}
+	return code, err
+}
+
+// runInheritOnce is runInheritUntil, once, keeping the end of what sbx printed on stderr in seen.
+func runInheritOnce(stop <-chan struct{}, seen *tail, args ...string) (int, error) {
+	cmd := command(args...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stderr = terminalStderr(seen)
 	var tty *term.State
 	if stop != nil {
 		tty, _ = term.GetState(int(os.Stdin.Fd()))
@@ -291,7 +341,7 @@ func List(ctx context.Context) ([]Status, error) {
 			return nil, fmt.Errorf("sbx ls --json: %s\nthis sbx is too old for vibe — upgrade it with 'vibe --install-sbx'", said)
 		}
 		if said != "" {
-			return nil, fmt.Errorf("sbx ls --json: %w: %s", err, said)
+			return nil, fmt.Errorf("sbx ls --json: %w", saying(err, said))
 		}
 		return nil, fmt.Errorf("sbx ls --json: %w", err)
 	}
@@ -372,11 +422,6 @@ func Create(ctx context.Context, opts CreateOpts) error {
 	args = append(args, opts.Agent, opts.Target)
 	args = append(args, opts.Mounts...)
 
-	cmd := cancellable(ctx, args...)
-	if !opts.NoInput {
-		cmd.Stdin = os.Stdin
-	}
-	outputTo(cmd, opts.Output)
 	if opts.StillWorking != nil {
 		started := time.Now()
 		done := make(chan struct{})
@@ -397,16 +442,33 @@ func Create(ctx context.Context, opts CreateOpts) error {
 		// Not returned from until the ticker is stopped: nothing is said after the create ends.
 		defer func() { close(done); <-stopped }()
 	}
-	return cmd.Run()
+	return againAfterSignIn(ctx, func(ctx context.Context) (string, error) {
+		cmd := cancellable(ctx, args...)
+		if !opts.NoInput {
+			cmd.Stdin = os.Stdin
+		}
+		var seen tail
+		if opts.Output == nil {
+			// On the terminal sbx draws its build's progress, which a pipe would change: its words go there unread, so a
+			// signed-out sbx isn't caught here. The start looks at sbx just before creating instead (vibe's readyToCreate).
+			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		} else {
+			outputSeen(cmd, opts.Output, &seen)
+		}
+		err := cmd.Run()
+		return seen.String(), err
+	})
 }
 
-// outputTo sends what cmd prints to out, or to the terminal when out is nil.
-func outputTo(cmd *exec.Cmd, out io.Writer) {
+// outputSeen sends what cmd prints to out, or to the terminal when out is nil, keeping the end of what sbx says in seen: stderr's, on the terminal, and all of it in out,
+// which keeps stdout and stderr one stream, in the order sbx wrote them.
+func outputSeen(cmd *exec.Cmd, out io.Writer, seen *tail) {
 	if out == nil {
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		cmd.Stdout, cmd.Stderr = os.Stdout, terminalStderr(seen)
 		return
 	}
-	cmd.Stdout, cmd.Stderr = out, out
+	both := watching(out, seen)
+	cmd.Stdout, cmd.Stderr = both, both
 }
 
 // cancellable is sbx with args, ended when ctx ends. It is also kept apart
@@ -414,7 +476,7 @@ func outputTo(cmd *exec.Cmd, out io.Writer) {
 // and a Ctrl-C would otherwise reach sbx before the caller could ask what
 // was meant. A ctx that never ends gives a plain command.
 func cancellable(ctx context.Context, args ...string) *exec.Cmd {
-	cmd := proc.CommandContext(ctx, sbxfind.Path(), args...)
+	cmd := commandContext(ctx, args...)
 	if ctx.Done() != nil {
 		ignoreTerminalInterrupt(cmd)
 		cmd.WaitDelay = time.Second
@@ -572,7 +634,7 @@ func startOnce(ctx context.Context, name string) error {
 		}
 		// Both are what sbx said: the exec's is the sandbox's own trouble, and an sbx without a start command says that.
 		if said = strings.TrimSpace(printable(said)); said != "" {
-			return fmt.Errorf("%v (and sbx start said: %s)", err, shortened(said, maxShown))
+			return fmt.Errorf("%s%v (and sbx start said: %s)", heldUp(said), err, shortened(said, maxShown))
 		}
 		return err
 	}
@@ -600,9 +662,13 @@ func Remove(ctx context.Context, name string, force bool, out io.Writer) error {
 		args = append(args, "-f")
 	}
 	args = append(args, name)
-	cmd := cancellable(ctx, args...)
-	outputTo(cmd, out)
-	return cmd.Run()
+	return againAfterSignIn(ctx, func(ctx context.Context) (string, error) {
+		cmd := cancellable(ctx, args...)
+		var seen tail
+		outputSeen(cmd, out, &seen)
+		err := cmd.Run()
+		return seen.String(), err
+	})
 }
 
 // ExecCapture runs a command inside the sandbox and returns combined output.
@@ -623,9 +689,14 @@ func ExecStdout(ctx context.Context, name string, args ...string) (string, error
 // ExecInputStdout runs a command inside the sandbox with input on its
 // stdin, returning its stdout alone; ctx ending kills it.
 func ExecInputStdout(ctx context.Context, name, input string, args ...string) (string, error) {
-	cmd := cancellable(ctx, append([]string{"exec", "-i", name, "--"}, args...)...)
-	cmd.Stdin = strings.NewReader(input)
-	stdout, stderr, err := split(cmd)
+	var stdout, stderr string
+	err := againAfterSignIn(ctx, func(ctx context.Context) (string, error) {
+		cmd := cancellable(ctx, append([]string{"exec", "-i", name, "--"}, args...)...)
+		cmd.Stdin = strings.NewReader(input)
+		var err error
+		stdout, stderr, err = split(cmd)
+		return stderr, err
+	})
 	return stdout, saying(err, stderr)
 }
 
@@ -641,13 +712,13 @@ func ExecSilent(ctx context.Context, name string, args ...string) bool {
 // content gets there with no shell in the sandbox to put it there.
 func ExecInput(name, input string, args ...string) error {
 	full := append([]string{"exec", "-i", name, "--"}, args...)
-	cmd := proc.Command(sbxfind.Path(), full...)
+	cmd := command(full...)
 	cmd.Stdin = strings.NewReader(input)
 	var out capped
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 	if err := out.run(cmd); err != nil {
-		return fmt.Errorf("%w: %s", err, strings.TrimSpace(out.String()))
+		return saying(err, out.String())
 	}
 	return nil
 }
@@ -663,7 +734,7 @@ const maxStreamLine = 1 << 20
 // its stderr.
 func ExecStream(ctx context.Context, name, input string, delivered func(), onLine func(line []byte), args ...string) error {
 	full := append([]string{"exec", "-i", name, "--"}, args...)
-	cmd := proc.CommandContext(ctx, sbxfind.Path(), full...)
+	cmd := commandContext(ctx, full...)
 	return stream(cmd, input, delivered, onLine)
 }
 
@@ -730,10 +801,7 @@ func streamLines(r io.Reader, onLine func(line []byte)) {
 // waited waits for cmd, and says what it said on stderr when it failed.
 func waited(cmd *exec.Cmd, errs *tail) error {
 	if err := cmd.Wait(); err != nil {
-		if said := strings.TrimSpace(errs.String()); said != "" {
-			return fmt.Errorf("%w: %s", err, said)
-		}
-		return err
+		return saying(err, errs.String())
 	}
 	return nil
 }
@@ -754,7 +822,7 @@ type Session struct {
 // each line it prints (from a goroutine of its own, in order).
 func ExecSession(ctx context.Context, name string, onLine func(line []byte), args ...string) (*Session, error) {
 	full := append([]string{"exec", "-i", name, "--"}, args...)
-	return startSession(proc.CommandContext(ctx, sbxfind.Path(), full...), onLine)
+	return startSession(commandContext(ctx, full...), onLine)
 }
 
 func startSession(cmd *exec.Cmd, onLine func(line []byte)) (*Session, error) {
@@ -809,12 +877,18 @@ func (s *Session) Err() error {
 	return s.err
 }
 
-// tail keeps the last few kilobytes written to it.
-type tail struct{ buf []byte }
+// tail keeps the last few kilobytes written to it. It may be written to from two goroutines at once (a command's stdout and
+// stderr both copied to it).
+type tail struct {
+	mu  sync.Mutex
+	buf []byte
+}
 
 const tailSize = 4096
 
 func (t *tail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	t.buf = append(t.buf, p...)
 	if over := len(t.buf) - tailSize; over > 0 {
 		t.buf = t.buf[over:]
@@ -822,7 +896,11 @@ func (t *tail) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (t *tail) String() string { return string(t.buf) }
+func (t *tail) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return string(t.buf)
+}
 
 // SetGitHubSecret gives the sandbox token as its own GitHub secret, which
 // sbx's proxy adds to the sandbox's requests to GitHub — the token itself
@@ -833,10 +911,10 @@ func SetGitHubSecret(name, token string) error {
 	// sbx only overwrites without asking when the token is given with -t,
 	// so the old one goes first; there being none to remove is fine.
 	RemoveGitHubSecret(name)
-	cmd := proc.Command(sbxfind.Path(), "secret", "set", "github", "--sandbox", name)
+	cmd := command("secret", "set", "github", "--sandbox", name)
 	cmd.Stdin = strings.NewReader(token)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("sbx secret set github --sandbox %s: %w: %s", name, err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("sbx secret set github --sandbox %s: %w", name, saying(err, string(out)))
 	}
 	return nil
 }
@@ -844,27 +922,71 @@ func SetGitHubSecret(name, token string) error {
 // RemoveGitHubSecret takes the sandbox's own GitHub secret away. It leaves
 // a global one alone.
 func RemoveGitHubSecret(name string) error {
-	if out, err := proc.Command(sbxfind.Path(), "secret", "rm", "github", "--sandbox", name, "-f").CombinedOutput(); err != nil {
-		return fmt.Errorf("sbx secret rm github --sandbox %s: %w: %s", name, err, strings.TrimSpace(string(out)))
+	if out, err := command("secret", "rm", "github", "--sandbox", name, "-f").CombinedOutput(); err != nil {
+		return fmt.Errorf("sbx secret rm github --sandbox %s: %w", name, saying(err, string(out)))
 	}
 	return nil
 }
 
 // Probe runs sbx with args and returns what it printed, stdout and stderr together, for reading one answer from it. It
-// is given no input, so a question sbx asks fails rather than waits; it is ended when ctx ends.
+// is given no input, so a question sbx asks fails rather than waits; it is ended when ctx ends. It offers no sign-in: its
+// callers read sbx's sign-in from its answer, and see to it themselves, and their short waits are for sbx, not a browser.
 func Probe(ctx context.Context, args ...string) (string, error) {
-	return captureOutContext(ctx, args...)
+	return captureOnce(ctx, args...)
 }
 
 // Login runs `sbx login` on the user's terminal, which shows an address and a code and waits until they have been used in a
 // browser. An error says it didn't end well.
+//
+// What it prints is shown as it comes, and kept: a sign-in that fails over an expired one sbx still holds is ErrStaleSignIn.
 func Login() error {
-	code, err := runInherit("login")
-	if err != nil {
-		return err
+	var said tail
+	cmd := command("login")
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = io.MultiWriter(os.Stdout, &said)
+	cmd.Stderr = io.MultiWriter(os.Stderr, &said)
+	// sbx login can start sbx's daemon, which keeps the output it was given: a second after sbx ends, its pipes are closed.
+	cmd.WaitDelay = time.Second
+	err := cmd.Run()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil
 	}
-	if code != 0 {
-		return fmt.Errorf("sbx login ended with exit code %d", code)
+	var exit *exec.ExitError
+	switch {
+	case errors.As(err, &exit) && staleSignIn(said.String()):
+		return fmt.Errorf("sbx login ended with exit code %d: %w", exit.ExitCode(), ErrStaleSignIn)
+	case errors.As(err, &exit):
+		return fmt.Errorf("sbx login ended with exit code %d", exit.ExitCode())
+	}
+	return err
+}
+
+// ErrStaleSignIn is a sign-in that failed over an expired one sbx still holds: sbx can't sign in over it ("completing login:
+// token has invalid claims: token is expired"), and only signing out first clears it (docker/sbx-releases issue #958).
+var ErrStaleSignIn = errors.New("sbx still holds an expired sign-in, which it can't sign in over")
+
+func staleSignIn(said string) bool {
+	lower := strings.ToLower(said)
+	return strings.Contains(lower, "completing login") && strings.Contains(lower, "token is expired")
+}
+
+// Logout signs sbx out of Docker without asking (sbx logout --yes), which stops the sandboxes running here, and its daemon:
+// what clears an expired sign-in sbx can't sign in over (see ErrStaleSignIn).
+func Logout() error {
+	cmd := command("logout", "--yes")
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("sbx logout: %w", err)
+	}
+	return nil
+}
+
+// SetUpSsh runs 'sbx setup ssh', on the terminal: it makes ssh know a sandbox as <name>.sbx, which sbx says is safe to run again.
+func SetUpSsh() error {
+	cmd := command("setup", "ssh")
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("sbx setup ssh: %w", err)
 	}
 	return nil
 }
@@ -883,7 +1005,32 @@ func SetAnthropicKey(ctx context.Context, key string) error {
 	cmd.Stderr = &out
 	if err := out.run(cmd); err != nil {
 		said := strings.TrimSpace(strings.ReplaceAll(out.String(), key, "…"))
-		return fmt.Errorf("sbx secret set anthropic: %w: %s", err, said)
+		return fmt.Errorf("sbx secret set anthropic: %w", saying(err, said))
 	}
 	return nil
+}
+
+// WorkingDir is the folder sbx is run from: the user's home (else the temporary folder), never wherever vibe was run. The
+// first sbx command starts its daemon, which keeps the folder it was started in: on Windows, that kept a folder a release
+// was unpacked into, where 'vibe --install' was run, from being deleted. Every path vibe gives sbx is whole, so nothing
+// depends on it.
+func WorkingDir() string {
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return home
+	}
+	return os.TempDir()
+}
+
+// command is sbx with args, run from WorkingDir.
+func command(args ...string) *exec.Cmd {
+	cmd := proc.Command(sbxfind.Path(), args...)
+	cmd.Dir = WorkingDir()
+	return cmd
+}
+
+// commandContext is command, ended when ctx ends.
+func commandContext(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := proc.CommandContext(ctx, sbxfind.Path(), args...)
+	cmd.Dir = WorkingDir()
+	return cmd
 }

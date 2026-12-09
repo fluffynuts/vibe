@@ -1,6 +1,7 @@
 #!/bin/sh
-# vibe: description: Make sure the image has the tools the features and vibe's own scripts assume (curl, certificates, gpg, tar, gzip, xz, flock, file) and Node.js with npm, in one apt run (non-fatal)
+# vibe: description: Install the tools features need, and Node.js (non-fatal)
 # vibe: user: 0
+# Make sure the image has the tools the features and vibe's own scripts assume (curl, certificates, gpg, tar, gzip, xz, flock, file) and Node.js with npm, in one apt run (non-fatal)
 #
 # The image promises none of these (sbx's earlier one had Node; its Debian one has neither Node nor xz), and every
 # feature that downloads or unpacks something, and the generated on-start (which takes a lock with flock), assumes

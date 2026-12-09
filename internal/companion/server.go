@@ -144,6 +144,9 @@ type Config struct {
 	// SignInAPIKey keeps an Anthropic API key in sbx, for every sandbox, as the card's other way to sign Claude in; nil means
 	// the card doesn't offer it.
 	SignInAPIKey func(ctx context.Context, key string) error
+	// SignInTrial tries the agent's sign-in with a tiny prompt, for the card's Check now and the notice on the Conversation tab;
+	// nil means the page can't.
+	SignInTrial *SignInTrial
 	// GitAuthor is the question of whether the agent is given the user's git
 	// author, which it can't commit without; nil means there is none to ask.
 	GitAuthor *GitAuthor
@@ -240,6 +243,10 @@ type Server struct {
 	// clip is where the clipboard page was last found to be published.
 	clip  clipboardAddress
 	clock func() time.Time
+	// namesSeen is what files named without their folder were found to be (see foundByName).
+	namesSeen namesSeen
+	// signInRead shares one reading of the sign-in among the reads made while it runs (see signInState).
+	signInRead sharedCall[signin.Status]
 	// clipboardUpEvery is how often clearing the clipboard asks its page again while the page is still starting.
 	clipboardUpEvery time.Duration
 	// branchLookup reads the branch the review's folder is on (a variable for tests), and branchSeen is the last answer and when it
@@ -284,6 +291,10 @@ func New(cfg Config) *Server {
 	ui, _ := fs.Sub(uiFiles, "ui")
 	life, cancel := context.WithCancel(context.Background())
 	s := &Server{cfg: cfg, ui: ui, clock: time.Now, clipboardUpEvery: time.Second, branchLookup: review.CurrentBranch, lifeCtx: life, lifeCancel: cancel, cache: newCache(time.Second), pageVersion: versionOf(ui), colours: newColourer(colourAtOnce), boot: newBoot()}
+	if cfg.SignInTrial != nil {
+		s.convo.onRefused = cfg.SignInTrial.Refused
+		s.convo.onAnswered = cfg.SignInTrial.Answered
+	}
 	return s
 }
 
@@ -464,6 +475,10 @@ func (s *Server) apiRoutes() []apiRoute {
 		{"POST /api/signin/code", s.serving(signInFeature, s.signInCode)},
 		{"POST /api/signin/cancel", s.serving(signInFeature, s.signInCancel)},
 		{"POST /api/signin/apikey", s.serving(signInFeature, s.signInAPIKey)},
+		{"POST /api/signin/trial", s.serving(signInTrialFeature, s.signInTrialRun)},
+		{"GET /api/signin/trial", s.serving(signInTrialFeature, s.signInTrialState)},
+		{"POST /api/signin/trial/at-start", s.serving(signInTrialFeature, s.signInTrialAtStart)},
+		{"POST /api/signin/restart", s.serving(signInTrialFeature, s.signInRestart)},
 		{"GET /api/power", s.serving(powerFeature, s.powerState)},
 		{"POST /api/power", s.serving(powerFeature, s.powerDo)},
 		{"GET /api/power/log", s.serving(powerFeature, s.powerLog)},
@@ -493,6 +508,7 @@ func (s *Server) apiRoutes() []apiRoute {
 		{"GET /api/review/file", s.serving(reviewFeature, s.reviewFile)},
 		{"GET /api/workspace-file", s.serving(fileFeature, s.workspaceFileHandler)},
 		{"GET /api/workspace-files", s.serving(fileFeature, s.workspaceFilesHandler)},
+		{"GET /api/workspace-files/named", s.serving(fileFeature, s.workspaceNamedHandler)},
 		{"POST /api/review/do", s.serving(reviewFeature, s.reviewDo)},
 		{"POST /api/review/ask", s.serving(reviewFeature, s.reviewAsk)},
 		{"POST /api/review/submit", s.serving(reviewFeature, s.reviewSubmit)},
@@ -744,6 +760,8 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		"signin":                s.cfg.SignIn != nil,
 		"signinStart":           s.cfg.SignIn != nil && s.cfg.SignInStart != nil,
 		"signinKey":             s.cfg.SignIn != nil && s.cfg.SignInAPIKey != nil,
+		"signinTrial":           s.cfg.SignInTrial != nil,
+		"agentTrial":            s.lastTrial(),
 		// A page for no sandbox has only the Profiles tab.
 		"sandboxTabs": s.cfg.Sandbox != "",
 	})

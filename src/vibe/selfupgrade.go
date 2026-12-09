@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"vibe"
@@ -102,16 +103,31 @@ func doUpgrade(vibeHome string, force bool, strategyValue string) error {
 	if err != nil {
 		return err
 	}
-	return installUpgrades(chosen, func() (bool, error) {
-		return clearToChange(realRunningWork(vibeHome), "Docker SBX", force, interactive())
+	w := realRunningWork(vibeHome)
+	var agreed map[string]bool
+	return installUpgrades(chosen, func() (ok bool, err error) {
+		agreed, ok, err = agreeToChange(w, "Docker SBX", force, interactive())
+		return ok, err
+	}, func() (bool, error) {
+		return clearToChange(w, "Docker SBX", agreed, force, interactive())
 	})
 }
 
-// installUpgrades downloads and installs each of chosen in turn, going on
-// past one that fails. One that changes Docker SBX is downloaded, then only
-// installed once clear says sbx is clear to change; left as it is otherwise.
-func installUpgrades(chosen []pendingUpgrade, clear func() (bool, error)) error {
+// installUpgrades downloads and installs each of chosen in turn, going on past one that fails. When one changes Docker SBX,
+// agree is asked first, before anything is downloaded: said no to, sbx is neither downloaded nor changed. clear is asked once
+// sbx is downloaded, just before it is installed (something may have started during the download): said no to, it is left
+// as it is.
+func installUpgrades(chosen []pendingUpgrade, agree, clear func() (bool, error)) error {
 	var errs []error
+	if slices.ContainsFunc(chosen, func(u pendingUpgrade) bool { return u.changesSbx }) {
+		ok, err := agree()
+		if err != nil {
+			errs = append(errs, fmt.Errorf("Docker SBX left as it is: %w", err))
+		}
+		if err != nil || !ok {
+			chosen = slices.DeleteFunc(slices.Clone(chosen), func(u pendingUpgrade) bool { return u.changesSbx })
+		}
+	}
 	for _, u := range chosen {
 		err := downloadAndInstall(pendingUpgrade{label: u.label, download: func(dir string) (func() error, error) {
 			install, err := u.download(dir)
@@ -325,7 +341,11 @@ func checkSbxUpgrade() (*pendingUpgrade, string, string, error) {
 		changesSbx: true,
 		download: func(dir string) (func() error, error) {
 			note("upgrading Docker SBX %s to %s", installed, tag)
-			return downloadSbxRelease(m, tag, dir, false)
+			install, err := downloadSbxRelease(m, tag, dir, false)
+			if err != nil {
+				return nil, err
+			}
+			return func() error { return sbxNotUpgraded(installed, install()) }, nil
 		},
 	}, fmt.Sprintf("Docker SBX %s is available (you have %s)", tag, installed), installed, nil
 }
@@ -435,4 +455,13 @@ func showSideBySide(leftName, rightName string, left, right []byte) {
 	color := prompt.IsTerminal(os.Stderr)
 	fmt.Fprint(os.Stderr, sidebyside.Render(leftName, rightName, string(left), string(right),
 		prompt.Width(os.Stderr, 120), color))
+}
+
+// sbxNotUpgraded is err, an upgrade of Docker SBX that failed, said as such: it read as one more line of the installer's, and
+// the user went on as if sbx were upgraded (still on v0.55.0, a Windows VM, 2026-12-09).
+func sbxNotUpgraded(installed string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("Docker SBX wasn't upgraded: you still have %s. %w\n  once that is put right, run 'vibe --upgrade' again", installed, err)
 }

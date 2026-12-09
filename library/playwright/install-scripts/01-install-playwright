@@ -1,6 +1,7 @@
 #!/bin/sh
-# vibe: description: Install Playwright with headless Chromium and Firefox and the libraries they need, so a browser is there without a download: adds time to building the sandbox, a few minutes (non-fatal)
+# vibe: description: Install Playwright and its browsers (takes time; non-fatal)
 # vibe: user: 0
+# Install Playwright with headless Chromium and Firefox and the libraries they need, so a browser is there without a download: adds time to building the sandbox, a few minutes (non-fatal)
 #
 # Playwright's latest version, installed globally, with the two browsers an agent reaches for
 # (Chromium as its headless shell, which is what a headless launch runs, and Firefox) in a folder

@@ -23,13 +23,13 @@ const windowsFeaturesMarker = ".windows-features-enabled"
 // whichever aren't with dism, and warns when Windows must restart before
 // they work. Nothing here fails the install: when the features can't be
 // checked or enabled, it says how to do it by hand.
-func ensureWindowsFeatures(lay layout.Layout, force bool) {
+func ensureWindowsFeatures(lay layout.Layout, force bool) (restartDue bool) {
 	if runtime.GOOS != "windows" {
-		return
+		return false
 	}
 	marker := lay.HomePath(windowsFeaturesMarker)
 	if _, err := os.Stat(marker); err == nil {
-		return
+		return false
 	}
 	features := strings.Join(winfeatures.Required, " and ")
 	var code int
@@ -40,11 +40,11 @@ func ensureWindowsFeatures(lay layout.Layout, force bool) {
 		note("sbx needs the Windows features %s; checking them with dism needs admin rights", features)
 		if !force && !interactive() {
 			manualFeaturesHint()
-			return
+			return false
 		}
 		if !confirmDefault(force, true, "check (and, if needed, enable) them now? Windows will ask for admin rights") {
 			manualFeaturesHint()
-			return
+			return false
 		}
 		note("running dism as administrator — this can take a minute or two")
 		code, err = winfeatures.RunElevated(winfeatures.Dism(), winfeatures.EnableArgs(winfeatures.Required))
@@ -52,7 +52,7 @@ func ensureWindowsFeatures(lay layout.Layout, force bool) {
 	if err != nil {
 		note("WARNING: couldn't check the Windows features %s: %s", features, err)
 		manualFeaturesHint()
-		return
+		return false
 	}
 	ok, restart, why := winfeatures.Outcome(code)
 	switch {
@@ -64,10 +64,12 @@ func ensureWindowsFeatures(lay layout.Layout, force bool) {
 		note("WARNING: the Windows features %s are enabled, but Windows must restart before they work.", features)
 		note("WARNING: restart Windows before using vibe or sbx.")
 		note("")
+		return true
 	default:
 		note("the Windows features %s are enabled", features)
 		fscopy.WriteWholeMode(marker, nil, 0o644)
 	}
+	return false
 }
 
 // enableMissingFeatures, with admin rights already, asks dism for each

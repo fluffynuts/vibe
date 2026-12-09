@@ -192,7 +192,23 @@ func (a *companionAdmin) sandboxState() string {
 	return fmt.Sprintf("sandbox '%s' is gone: Rebuild makes it again from its profile", a.name)
 }
 
-func (a *companionAdmin) do(ctx context.Context, action companion.AdminAction) error {
+func (a *companionAdmin) do(ctx context.Context, action companion.AdminAction) (err error) {
+	defer func() {
+		// A job that failed has no start-up to leave the page's check to.
+		if err != nil && action.ForSignIn {
+			pageChecksAfterRestart.Store(false)
+		}
+	}()
+	if action.ForSignIn {
+		pageChecksAfterRestart.Store(true)
+	}
+	if companion.TakesTheSandboxAway(action.Kind) {
+		sandboxGone.Store(false)
+		sandboxBeingChanged.Store(true)
+		defer sandboxBeingChanged.Store(false)
+		// The last check of its agent was of the sandbox as it was: the card reads it afresh, and its start-up checks again.
+		trials.forget(a.name)
+	}
 	if pageActionStartsAVM(action.Kind) {
 		if err := vmCheck(); err != nil {
 			return err
@@ -211,6 +227,15 @@ func (a *companionAdmin) do(ctx context.Context, action companion.AdminAction) e
 		stoppedOnPurpose.Store(true)
 		note("stopped '%s' — start it again from this page, or with 'vibe' in its folder", a.name)
 		return nil
+	case companion.AdminRestart:
+		// A sandbox keeps the credential it started with: one sbx was given since (a sign-in, a key) is only used after this.
+		hold.begin()
+		note("restarting sandbox '%s', so that it uses the sign-in sbx has now", a.name)
+		if err := sbxrun.StopQuiet(ctx, a.name); err != nil {
+			a.settle()
+			return err
+		}
+		return a.start(ctx)
 	case companion.AdminReInit:
 		return a.rebuild(ctx, func() error { return nil })
 	case companion.AdminReCompose:
@@ -241,7 +266,7 @@ func (a *companionAdmin) start(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return fmt.Errorf("sandbox '%s' didn't start — 'sbx ls' says what state it is in", a.name)
+		return endWithBannerIfRestartPending(fmt.Errorf("sandbox '%s' didn't start — 'sbx ls' says what state it is in%s", a.name, rebootAdvice()))
 	}
 	note("'%s' is running", a.name)
 	stoppedOnPurpose.Store(false)
@@ -270,6 +295,10 @@ func (a *companionAdmin) rebuild(ctx context.Context, prepare func() error) erro
 func (a *companionAdmin) settle() {
 	if sbxrun.Reachable(context.Background(), a.name) {
 		hold.release()
+		return
+	}
+	if there, err := sandboxExists(a.name); err == nil && !there {
+		sandboxGone.Store(true)
 	}
 }
 
@@ -390,6 +419,8 @@ type sessionHold struct {
 	mu     sync.Mutex
 	held   bool
 	resume chan struct{}
+	// away is closed when the session is held: the terminal's attachment is to end, its sandbox being taken away.
+	away chan struct{}
 }
 
 var hold = &sessionHold{}
@@ -400,7 +431,40 @@ func (h *sessionHold) begin() {
 	defer h.mu.Unlock()
 	if !h.held {
 		h.held, h.resume = true, make(chan struct{})
+		if h.away != nil {
+			close(h.away)
+			h.away = nil
+		}
 	}
+}
+
+// takenAway is closed when the session is next held, the sandbox being taken from under it.
+func (h *sessionHold) takenAway() <-chan struct{} {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.away == nil {
+		h.away = make(chan struct{})
+	}
+	return h.away
+}
+
+// attachmentEnds is what ends the terminal's attachment to the sandbox: stop (the session asked to end), or the session held
+// for a page's action that takes the sandbox away. sbx's own run was relied on to end when its sandbox went, and didn't (a
+// Windows VM, 2026-12-09: the agent's screen stayed, frozen, through a rebuild, and never attached again). done is called when
+// the attachment has ended, whatever ended it.
+func (h *sessionHold) attachmentEnds(stop <-chan struct{}) (ends <-chan struct{}, done func()) {
+	away, out, finished := h.takenAway(), make(chan struct{}), make(chan struct{})
+	go func() {
+		select {
+		case <-stop:
+			close(out)
+		case <-away:
+			close(out)
+		case <-finished:
+		}
+	}()
+	var once sync.Once
+	return out, func() { once.Do(func() { close(finished) }) }
 }
 
 // release lets a waiting session attach again, the sandbox being back.

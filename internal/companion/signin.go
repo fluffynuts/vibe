@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"vibe/internal/signin"
 )
 
 // signInWithin bounds one look at the sign-ins: sbx can wait on a locked system wallet for as long as it is left, and the
@@ -18,9 +20,13 @@ var signInFeature = feature{func(s *Server) bool { return s.cfg.SignIn != nil },
 // signInState asks the host afresh each time: it is read when the Admin tab is opened and when the user presses Check
 // now, which wants what is so now.
 func (s *Server) signInState(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), signInWithin)
-	defer cancel()
-	writeJSON(w, http.StatusOK, s.cfg.SignIn(ctx))
+	// Reads made at once (two tabs, a poll beside Check now) share one asking, each being several sbx calls. It is the server's,
+	// not the first page's: that page going away mustn't end the others' answer.
+	writeJSON(w, http.StatusOK, s.signInRead.do(func() signin.Status {
+		ctx, cancel := context.WithTimeout(s.lifeCtx, signInWithin)
+		defer cancel()
+		return s.cfg.SignIn(ctx)
+	}))
 }
 
 // maxAPIKey is the longest key taken: they are about a hundred characters.

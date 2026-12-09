@@ -173,7 +173,8 @@ const usage = `vibe — open (creating if needed) a sandbox for a project folder
                              a newer release, it upgrades: new files are
                              copied, files you never edited are updated, and
                              ones changed on both sides are merged or asked
-                             about
+                             about. A development build asks before replacing
+                             an installed release; with -f it replaces it
   vibe -i -u/--update-strategy S
                              settle files changed on both sides without
                              asking: keep, update, merge,keep or merge,update
@@ -220,16 +221,15 @@ func main() {
 	fscopy.OnLongWait = func(path string) {
 		note("waiting for %s: another program (a virus scanner, say) has it open", pathresolve.Tilde(path))
 	}
+	// A vibe the page started to run a power action holds its lock while it runs, so the page can tell when it ends.
+	holdPowerAction()
 	err := run(os.Args[1:])
-	if err != nil {
-		if args, parseErr := cliargs.Parse(os.Args[1:]); parseErr == nil && retryAfterSignIn(err, args, interactive(), realSbxSignInSteps()) {
-			err = run(os.Args[1:])
-		}
-	}
 	termtitle.Restore()
 	session.Release()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "vibe: %s\n", err)
+		if said := errorToSay(err); said != "" {
+			fmt.Fprintf(os.Stderr, "vibe: %s\n", said)
+		}
 		os.Exit(1)
 	}
 }
@@ -265,6 +265,10 @@ func run(argv []string) error {
 	}
 	if args.UpdateStrategy != "" && !args.Install && !args.Upgrade && !args.Downgrade {
 		return fmt.Errorf("--update-strategy only applies to --install, --upgrade and --downgrade")
+	}
+	if !args.Force && interactive() {
+		// Any sbx command that finds sbx signed out of Docker offers the sign-in, then runs again, once (see sbxrun.SetSignIn).
+		sbxrun.SetSignIn(signInOnTheTerminal)
 	}
 	if args.ExclusiveActions() > 1 {
 		return fmt.Errorf("--migrate, --stop, --stop-all, --ssh, --re-init, --re-create, --re-compose, --restore, --list, --install, --upgrade, --downgrade, --install-sbx, --cleanup, --delete, --info, --setup, --git-token, --batch-git-token, --update-sandboxes, --manage and --headless are mutually exclusive (--headless goes with --re-init, --re-create and --re-compose alone: the rebuild, then headless)")
@@ -338,7 +342,7 @@ func run(argv []string) error {
 		if err := doInstall(lay, args.Force, args.UpdateStrategy); err != nil {
 			return err
 		}
-		ensureWindowsFeatures(lay, args.Force)
+		restartDue := ensureWindowsFeatures(lay, args.Force)
 		checkKVM()
 		if err := offerSbxInstall(args.Force); err != nil {
 			return err
@@ -348,6 +352,7 @@ func run(argv []string) error {
 		}
 		reportOutOfDate(lay)
 		sayFirstSteps(firstInstall)
+		remindToRestart(restartDue)
 		return nil
 	}
 
@@ -365,7 +370,7 @@ func run(argv []string) error {
 	// rather than the first command failing with sbx's own words. Only for what starts or makes a sandbox, and nobody is
 	// asked with -f, or with no terminal.
 	if !args.Force && getsSbxReadyFirst(args) {
-		ensureSbxReady()
+		getSbxReady()
 	}
 
 	// Like cleanup, this is about sandboxes sbx holds, not a folder.
@@ -453,7 +458,7 @@ func run(argv []string) error {
 	case args.Cancel:
 		return doCancel(vibeHome, target)
 	case args.Ssh:
-		return doSsh(name, target)
+		return doSsh(vibeHome, name, target)
 	case args.Info:
 		return doInfo(lay, args, name, target)
 	case args.GitToken:

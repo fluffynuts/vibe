@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
 	"vibe/internal/signin"
@@ -139,5 +140,36 @@ func TestTheKeyCallNeedsTheTokenAndAHostThatOffersIt(t *testing.T) {
 	}
 	if got := pageState(t, bare)["signinKey"]; got != false {
 		t.Errorf("a host without it: signinKey = %v", got)
+	}
+}
+
+// Reads of the card that overlap (two tabs, a poll beside Check now) share one asking of the host, which is several sbx calls:
+// those made while it runs wait for it and are given its answer (review #197). One after another still ask afresh (above).
+func TestReadsOfTheSignInMadeAtOnceShareOneAsking(t *testing.T) {
+	release := make(chan struct{})
+	var mu sync.Mutex
+	asked := 0
+	s := signInServer(func(context.Context) signin.Status {
+		mu.Lock()
+		asked++
+		mu.Unlock()
+		<-release
+		return signin.Status{Agent: "claude"}
+	})
+	done := make(chan string, 3)
+	for i := 0; i < 3; i++ {
+		go func() { done <- do(t, s, req{path: "/api/signin", headers: authed(nil)}).Body.String() }()
+	}
+	waitFor(t, "two reads to wait on the first", func() bool { return s.signInRead.waiting() == 2 })
+	close(release)
+	for i := 0; i < 3; i++ {
+		if got := <-done; !strings.Contains(got, `"agent":"claude"`) {
+			t.Errorf("read %d: %s", i, got)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if asked != 1 {
+		t.Errorf("the host was asked %d times for three reads at once", asked)
 	}
 }

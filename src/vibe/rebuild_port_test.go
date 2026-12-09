@@ -339,3 +339,38 @@ func TestSwitchingToClaudeDoesntLookForMemoriesTheOldAgentCouldntHave(t *testing
 		t.Errorf("a shell sandbox was looked in for Claude's memories:\\n%s", got)
 	}
 }
+
+// A build on the terminal looks at sbx just before creating (its sign-in may have lapsed during the questions before it), as
+// sbx create then has the terminal itself and its words aren't read (review #203). Not where nobody can be asked (-f, a page).
+func TestABuildOnTheTerminalLooksAtSbxJustBeforeCreating(t *testing.T) {
+	lay := updateLayout(t)
+	inst := sandboxRecord(t, lay, "box", "p").inst
+	calls := loggingSbx(t, "")
+	doc, merged, err := loadKit(lay, inst.Profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	was, wasAsk := readyToCreate, canAskOnTerminal
+	t.Cleanup(func() { readyToCreate, canAskOnTerminal = was, wasAsk })
+	canAskOnTerminal = func() bool { return true }
+	var looked []bool
+	readyToCreate = func() {
+		data, _ := os.ReadFile(calls)
+		looked = append(looked, strings.Contains(string(data), "create "))
+	}
+	create := func(sbxMayAsk bool) {
+		t.Helper()
+		if err := createSandbox(context.Background(), lay, "box", inst.Target, inst.Profile, doc, doc, merged, false, "", false, false, "", nil, sbxMayAsk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	create(true)
+	if len(looked) != 1 || looked[0] {
+		t.Errorf("looked %v: want sbx looked at once, before the create", looked)
+	}
+	looked = nil
+	create(false)
+	if len(looked) != 0 {
+		t.Errorf("looked at where nobody can be asked: %v", looked)
+	}
+}

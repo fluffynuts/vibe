@@ -1,6 +1,8 @@
 #!/bin/sh
-# vibe: description: Refresh apt indexes (waits for dpkg lock, retries, non-fatal)
+# vibe: description: Refresh apt indexes (waits for dpkg lock; non-fatal)
 # vibe: user: 0
+#
+# Refresh apt indexes (waits for dpkg lock, retries, non-fatal)
 i=0
 ok=0
 while [ $i -lt 5 ]; do

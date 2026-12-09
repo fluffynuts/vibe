@@ -19,6 +19,8 @@ type signInProbes struct {
 	running func(ctx context.Context) (running, ok bool)
 	// claude is the sandbox's credential mode and what `claude auth status` printed, as the agent.
 	claude func(ctx context.Context) (mode, status string, err error)
+	// held is what `sbx secret ls` printed, and its error.
+	held func(ctx context.Context) (string, error)
 }
 
 // signInFor is what the companion page asks for to fill its Sign-in card.
@@ -32,6 +34,7 @@ func signInFor(name, agent string) func(ctx context.Context) signin.Status {
 			status, err := sbxrun.ExecStdout(ctx, name, asAgent("claude auth status 2>/dev/null; exit 0")...)
 			return strings.TrimSpace(mode), status, err
 		},
+		held: func(ctx context.Context) (string, error) { return sbxrun.Probe(ctx, "secret", "ls") },
 	}
 	return func(ctx context.Context) signin.Status { return checkSignIn(ctx, name, agent, probes) }
 }
@@ -58,9 +61,29 @@ func checkSignIn(ctx context.Context, name, agent string, p signInProbes) signin
 	default:
 		mode, said, err := p.claude(ctx)
 		status.AgentPart = signin.Claude(mode, said, err == nil)
+		t, tried := trials.of(name)
+		if tried {
+			status.AgentPart = signin.WithTrial(status.AgentPart, t)
+		}
+		if mode == "apikey" {
+			if out, err := p.held(ctx); err != nil {
+				status.AgentPart.Detail += " · couldn't ask sbx what it holds for the agent, so whether this sandbox needs a rebuild to use it isn't known: " + err.Error()
+			} else {
+				status.AgentPart = signin.WithHeld(status.AgentPart, mode, signin.HeldBySbx(out, name), t)
+			}
+		}
+		if status.AgentPart.State == signin.Refused && mode == "apikey" {
+			status.AgentPart.Detail += " · this sandbox was made while sbx held an API key, which sbx hands it until it is rebuilt: a sign-in takes effect once it is"
+		}
 	}
 	return status
 }
+
+// agentLoginCommand is the agent's sign-in as the card runs it. sbx's xdg-open in the sandbox opens the address in the host's
+// browser, which Claude asks for: that tab's sign-in went back to Claude itself, apart from the card, which then showed it
+// signed in while the page still said refused. SBX_NO_DISPLAY has sbx's xdg-open print the address instead, so only the
+// card's link (whose code is pasted back on the card) is offered.
+const agentLoginCommand = "SBX_NO_DISPLAY=1 claude auth login"
 
 // signInStarters are how a sign-in is started, apart so that tests can answer for them.
 type signInStarters struct {
@@ -81,7 +104,7 @@ func signInStartFor(name, agent string) func(kind string) (companion.LoginProces
 			return p, nil
 		},
 		agentLogin: func() (companion.LoginProcess, error) {
-			p, err := sbxrun.StartExec(name, asAgent("claude auth login")...)
+			p, err := sbxrun.StartExec(name, asAgent(agentLoginCommand)...)
 			if err != nil {
 				return nil, err
 			}

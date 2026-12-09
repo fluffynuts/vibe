@@ -136,15 +136,32 @@ func chooseDowngrades(found []pendingUpgrade) ([]pendingUpgrade, error) {
 // the moment (which vibes are running, logs) or a cache.
 var backupLeavesOut = []string{"running", "logs", "nuget-fetch"}
 
-// applyDowngrades downloads every one of chosen, then gets them clear to
-// change (w: stopping what runs, once the user says so; said no to, sbx is
-// left as it is), then, when one of them changes ~/.vibe (going back on vibe;
+// applyDowngrades asks whether what runs may be stopped (w), before anything is downloaded (said no to, sbx is neither
+// downloaded nor changed), then downloads every one of chosen, then gets them clear to change (stopping what runs, asking
+// again about what started meanwhile; said no to, sbx is left as it is), then, when one of them changes ~/.vibe (going back on vibe;
 // sbx leaves it alone), backs ~/.vibe up beside itself, then installs each,
 // going on past one that fails. Until the installs start nothing has
 // changed, so a download that fails stops them all; so does a vibe still
 // running (one left running, or started meanwhile); and so does a backup
 // that can't be made.
 func applyDowngrades(vibeHome string, chosen []pendingUpgrade, now time.Time, w runningWork) error {
+	// Asked before anything is downloaded, and only of Docker SBX, as the upgrade asks: going back on sbx the user won't stop
+	// what runs for isn't downloaded at all, while going back on vibe needs nothing stopped (a vibe still running is refused
+	// below, by name).
+	changesSbx := slices.ContainsFunc(chosen, func(d pendingUpgrade) bool { return d.changesSbx })
+	var agreed map[string]bool
+	ok := false
+	if changesSbx {
+		var err error
+		if agreed, ok, err = agreeToChange(w, "Docker SBX", false, true); err != nil {
+			return fmt.Errorf("%w — nothing changed", err)
+		}
+	}
+	if changesSbx && !ok {
+		if chosen = slices.DeleteFunc(slices.Clone(chosen), func(d pendingUpgrade) bool { return d.changesSbx }); len(chosen) == 0 {
+			return nil
+		}
+	}
 	downloads, err := os.MkdirTemp("", "vibe-downgrade-")
 	if err != nil {
 		return err
@@ -161,9 +178,13 @@ func applyDowngrades(vibeHome string, chosen []pendingUpgrade, now time.Time, w 
 		}
 	}
 
-	clear, err := clearToChange(w, productsIn(chosen), false, true)
-	if err != nil {
-		return fmt.Errorf("%w — nothing changed", err)
+	clear := true
+	if ok {
+		// Looked at again: something may have started during the downloads.
+		var err error
+		if clear, err = clearToChange(w, "Docker SBX", agreed, false, true); err != nil {
+			return fmt.Errorf("%w — nothing changed", err)
+		}
 	}
 	if !clear {
 		var kept []pendingUpgrade
@@ -198,18 +219,6 @@ func applyDowngrades(vibeHome string, chosen []pendingUpgrade, now time.Time, w 
 	}
 	note("'vibe --upgrade' offers the newest releases again, whenever you want them")
 	return nil
-}
-
-// productsIn names what chosen changes: "vibe", "Docker SBX", or both.
-func productsIn(chosen []pendingUpgrade) string {
-	var names []string
-	if slices.ContainsFunc(chosen, func(d pendingUpgrade) bool { return !d.changesSbx }) {
-		names = append(names, "vibe")
-	}
-	if slices.ContainsFunc(chosen, func(d pendingUpgrade) bool { return d.changesSbx }) {
-		names = append(names, "Docker SBX")
-	}
-	return strings.Join(names, " and ")
 }
 
 // backUpVibeHome zips ~/.vibe beside itself, saying where, while a spinner

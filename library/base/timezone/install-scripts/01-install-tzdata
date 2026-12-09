@@ -1,6 +1,8 @@
 #!/bin/sh
-# vibe: description: Install tzdata, so the sandbox can be set to the user's timezone (non-fatal)
+# vibe: description: Install tzdata, for the user's timezone (non-fatal)
 # vibe: user: 0
+# Install tzdata, so the sandbox can be set to the user's timezone (non-fatal)
+#
 # sbx's claude image has no /usr/share/zoneinfo, and vibe sets the sandbox's
 # timezone from it at every session start; without it the sandbox stays in UTC.
 LOG="${TZDATA_INSTALL_LOG:-/tmp/sbx-setup.log}"

@@ -171,15 +171,27 @@ func TestInstallUpdateStrategyIsCheckedFirst(t *testing.T) {
 	}
 }
 
-func TestOfferSbxInstallOnlyHintsWithForce(t *testing.T) {
-	old := sbxOnPath
-	defer func() { sbxOnPath = old }()
+// -f takes the question's answer, yes, without asking, as it does for the Windows features: it only hinted, and a VM installed
+// with -f was left without sbx (2026-12-09). An sbx already there isn't installed again.
+func TestOfferSbxInstallInstallsWithForce(t *testing.T) {
+	oldOnPath, oldInstall := sbxOnPath, installSbxForOffer
+	t.Cleanup(func() { sbxOnPath, installSbxForOffer = oldOnPath, oldInstall })
 	for _, onPath := range []bool{true, false} {
 		sbxOnPath = func() bool { return onPath }
-		// With -f nothing is asked and nothing is downloaded: a missing sbx
-		// only gets a hint.
+		installs := 0
+		installSbxForOffer = func(force bool) error {
+			installs++
+			// Its own question (for this user, or every user) is answered too: it was still asked (2026-12-09).
+			if !force {
+				t.Error("the install asks its questions, under -f")
+			}
+			return nil
+		}
 		if err := offerSbxInstall(true); err != nil {
-			t.Errorf("offerSbxInstall(force) with sbx on PATH=%v = %v", onPath, err)
+			t.Errorf("sbx on PATH %v: %v", onPath, err)
+		}
+		if want := map[bool]int{true: 0, false: 1}[onPath]; installs != want {
+			t.Errorf("sbx on PATH %v: installed %d times, want %d", onPath, installs, want)
 		}
 	}
 }
@@ -390,7 +402,7 @@ func TestADevelopmentBuildLeavesAnInstalledVibeAlone(t *testing.T) {
 	dest := installedBinaryOf(t, "the release\n")
 
 	var err error
-	notes := strings.Join(notesOf(func() { err = installBinary() }), "\n")
+	notes := strings.Join(notesOf(func() { err = installBinary(false) }), "\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,7 +418,7 @@ func TestAReleaseBuildReplacesAnInstalledVibe(t *testing.T) {
 	asBuild(t, "50")
 	dest := installedBinaryOf(t, "an older release\n")
 
-	if err := installBinary(); err != nil {
+	if err := installBinary(false); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(dest); string(data) == "an older release\n" {
@@ -454,7 +466,7 @@ func TestADevelopmentBuildReplacesAnInstalledDevelopmentBuild(t *testing.T) {
 	dest := installedBinaryOf(t, "an older development build\n")
 
 	var err error
-	notes := strings.Join(notesOf(func() { err = installBinary() }), "\n")
+	notes := strings.Join(notesOf(func() { err = installBinary(false) }), "\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,7 +482,7 @@ func TestADevelopmentBuildLeavesAnInstalledReleaseAloneWhateverItSaysAfterTheNum
 	asBuild(t, "")
 	installedSays(t, "vibe 0.1.57 (a1b2c3d4e5f6, built 2026-10-30T15:00:00Z)")
 	dest := installedBinaryOf(t, "the release\n")
-	if err := installBinary(); err != nil {
+	if err := installBinary(false); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(dest); string(data) != "the release\n" {
@@ -545,12 +557,71 @@ func TestWhatInstallBinaryDoesWithWhatIsInstalled(t *testing.T) {
 		if err := os.Chmod(dest, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := installBinary(); err != nil {
+		if err := installBinary(false); err != nil {
 			t.Fatal(err)
 		}
 		data, _ := os.ReadFile(dest)
 		if replaced := string(data) != script; replaced != tc.replaced {
 			t.Errorf("%s: replaced = %v, want %v", name, replaced, tc.replaced)
 		}
+	}
+}
+
+// answersReplacingRelease stands in for the question of whether a development build replaces an installed release.
+func answersReplacingRelease(t *testing.T, yes bool) *int {
+	t.Helper()
+	asked := new(int)
+	was := confirmReplaceRelease
+	confirmReplaceRelease = func(installed, dest string) bool { *asked++; return yes }
+	t.Cleanup(func() { confirmReplaceRelease = was })
+	return asked
+}
+
+// A tester unpacking a development build wants it installed, but the release it would replace is lost: they are asked, and
+// told how to get the release back.
+func TestADevelopmentBuildReplacesAnInstalledReleaseWhenTheUserSaysSo(t *testing.T) {
+	asBuild(t, "")
+	installedSays(t, "vibe 0.1.271")
+	asked := answersReplacingRelease(t, true)
+	dest := installedBinaryOf(t, "the release\n")
+	if err := installBinary(false); err != nil {
+		t.Fatal(err)
+	}
+	if *asked != 1 {
+		t.Fatalf("asked %d times", *asked)
+	}
+	if data, _ := os.ReadFile(dest); string(data) == "the release\n" {
+		t.Error("told to replace the release, it was left")
+	}
+}
+
+func TestADevelopmentBuildLeavesAnInstalledReleaseWhenTheUserSaysNot(t *testing.T) {
+	asBuild(t, "")
+	installedSays(t, "vibe 0.1.271")
+	asked := answersReplacingRelease(t, false)
+	dest := installedBinaryOf(t, "the release\n")
+	if err := installBinary(false); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(dest); *asked != 1 || string(data) != "the release\n" {
+		t.Errorf("asked %d times; the release was replaced: %v", *asked, string(data) != "the release\n")
+	}
+}
+
+// With -f nothing is asked: a development build replaces an installed release, as the user said to by -f, rather than a
+// scripted install stopping at "[y/N]" on a terminal (review #204).
+func TestADevelopmentBuildReplacesAnInstalledReleaseWithoutAskingUnderForce(t *testing.T) {
+	asBuild(t, "")
+	installedSays(t, "vibe 0.1.271")
+	asked := answersReplacingRelease(t, false)
+	dest := installedBinaryOf(t, "the release\n")
+	if err := installBinary(true); err != nil {
+		t.Fatal(err)
+	}
+	if *asked != 0 {
+		t.Errorf("asked %d times under -f", *asked)
+	}
+	if data, _ := os.ReadFile(dest); string(data) == "the release\n" {
+		t.Error("the release was left under -f")
 	}
 }

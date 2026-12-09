@@ -88,6 +88,21 @@ func TestWhichModeToStartIn(t *testing.T) {
 	}
 }
 
+// A favourite headless start in a folder whose sandbox is gone makes it, asking its questions first: said in the notes' own
+// colour, it was missed (a Windows VM, 2026-12-09), and the questions read as a setup from scratch. It is said in bright red;
+// the other things the mode decision says (a flag not needed) are tips, said as notes.
+func TestNoSandboxHereYetStandsOutAndTipsDoNot(t *testing.T) {
+	styled(t, true)
+	_, says := modeWanted{Favourite: "headless"}.resolve()
+	if plain, shown := modeNotice(says); plain != says || !strings.Contains(shown, "\x1b[1;91m") || !strings.Contains(shown, says) {
+		t.Errorf("no sandbox: plain %q, shown %q", plain, shown)
+	}
+	_, tip := modeWanted{Restart: true, Headless: true, Ended: modeHeadless}.resolve()
+	if plain, shown := modeNotice(tip); plain != tip || shown != tip {
+		t.Errorf("a tip: plain %q, shown %q", plain, shown)
+	}
+}
+
 func TestTheNudgeSaysWhatToTypeInstead(t *testing.T) {
 	_, says := modeWanted{Restart: true, Headless: true, Ended: modeHeadless}.resolve()
 	if !strings.Contains(says, "vibe --restart") || !strings.Contains(says, "headless") {

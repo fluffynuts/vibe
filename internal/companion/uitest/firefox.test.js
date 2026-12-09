@@ -943,8 +943,23 @@ test('Ctrl+Z after a :name: turns into its emoji gives back the name', async () 
   const page = await promptPage(1200)
   try {
     await page.focus('#convo-input')
+    // Recorded, and said if the typing doesn't arrive whole: macOS CI once saw 'nice :tad' (the last two keys lost) with nothing
+    // to go on. Every key, input and change of focus, and the box's value at each.
+    await page.evaluate(() => {
+      const ta = document.getElementById('convo-input')
+      const log = window.vibeTestTypingLog = []
+      const t0 = performance.now()
+      const note = (what) => log.push({ t: Math.round(performance.now() - t0), what, value: ta.value, focused: document.activeElement && (document.activeElement.id || document.activeElement.tagName) })
+      for (const e of ['keydown', 'keypress', 'beforeinput', 'input']) ta.addEventListener(e, (ev) => note(e + ' ' + (ev.key || ev.data || ev.inputType || '')))
+      document.addEventListener('focusin', (ev) => note('focusin ' + (ev.target.id || ev.target.tagName)))
+      document.addEventListener('focusout', (ev) => note('focusout ' + (ev.target.id || ev.target.tagName)))
+    })
     await page.keyboard.type('nice :tada:')
-    assert.equal(await page.inputValue('#convo-input'), 'nice 🎉')
+    const typed = await page.inputValue('#convo-input')
+    if (typed !== 'nice 🎉') {
+      const log = await page.evaluate(() => window.vibeTestTypingLog.slice(-40))
+      assert.fail(`typed 'nice :tada:', the box has ${JSON.stringify(typed)}; what it saw (last 40):\n` + log.map((e) => JSON.stringify(e)).join('\n'))
+    }
     await page.keyboard.press(`${undo}+z`)
     assert.equal(await page.inputValue('#convo-input'), 'nice :tada:')
   } finally { await page.close() }
@@ -1974,4 +1989,22 @@ test("a balloon opens just under its own button: a row's (i), the help's, and th
     await near('#activity-help', '#activity-help-balloon', 'left')
     await near('#activity-day', '#activity-days-list', 'left')
   } finally { await page.close() }
+})
+
+test("the power menu's progress dialog never scrolls sideways itself, wide and narrow: only its log does, for a line too long to wrap", async () => {
+  for (const width of [1400, 400]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } })
+    try {
+      await page.goto(URL)
+      await page.evaluate(() => {
+        document.getElementById('power-log').textContent = 'vibe: its page:\nhttp://localhost:10000/#' + 'f'.repeat(120) + '\n'
+        document.getElementById('power-progress').showModal()
+      })
+      const sizes = await page.evaluate(() => {
+        const d = document.getElementById('power-progress')
+        return { scrollWidth: d.scrollWidth, clientWidth: d.clientWidth }
+      })
+      assert.ok(sizes.scrollWidth <= sizes.clientWidth, `at ${width}px wide, the dialog scrolls sideways: ${JSON.stringify(sizes)}`)
+    } finally { await page.close() }
+  }
 })

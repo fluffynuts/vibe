@@ -1,6 +1,7 @@
 #!/bin/sh
-# vibe: description: Install pnpm, at the version the project's packageManager says, fetched when pnpm is first run (non-fatal)
+# vibe: description: Install pnpm, as packageManager pins it (non-fatal)
 # vibe: user: 0
+# Install pnpm, at the version the project's packageManager says, fetched when pnpm is first run (non-fatal)
 #
 # pnpm is installed through corepack, which puts a pnpm shim on the PATH that reads "packageManager" from the nearest
 # package.json each time it is run, and fetches (once, then from its cache) exactly that version. So nothing here says

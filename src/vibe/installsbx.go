@@ -402,13 +402,24 @@ func installSbxMSI(msi string, machine, reinstall bool) error {
 	}
 	ok, restart, why := sbxinstall.MSIOutcome(code)
 	if !ok {
-		return fmt.Errorf("installing %s: %s (msiexec's log: %s)", filepath.Base(msi), why, log)
+		return msiFailed(msi, why, log)
 	}
 	os.Remove(log)
 	if restart {
 		note("Windows needs a restart to finish installing sbx")
 	}
 	return nil
+}
+
+// msiFailed is an install of msi that failed for why, with what stopped it from its log (a disk too full, seen on a Windows VM):
+// said, rather than only pointed at.
+func msiFailed(msi, why, log string) error {
+	if raw, err := fscopy.ReadFile(log); err == nil {
+		if cause := sbxinstall.MSILogCause(raw); cause != "" {
+			why += "; it says: " + cause
+		}
+	}
+	return fmt.Errorf("installing %s: %s (msiexec's log: %s)", filepath.Base(msi), why, log)
 }
 
 // stopSbxDaemon stops the daemon of the sbx at path, if there's one there,

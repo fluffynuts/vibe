@@ -52,6 +52,7 @@ type helperArgs struct {
 	Dir    string    `json:"dir"`
 	Ref    string    `json:"ref,omitempty"`
 	Path   string    `json:"path,omitempty"`
+	Names  []string  `json:"names,omitempty"`
 	Review Review    `json:"review"`
 	How    []Diffing `json:"how,omitempty"`
 	Old    bool      `json:"old,omitempty"`
@@ -135,6 +136,8 @@ func serve(in io.Reader) helperAnswer {
 		result = moves(ctx, a.Dir, a.Review)
 	case "fileLines":
 		result, err = fileLines(ctx, a.Dir, a.Review, a.Path)
+	case "filesNamed":
+		result, err = filesNamed(a.Dir, a.Names)
 	case "inFolder":
 		result, err = fileInFolder(a.Dir, a.Path)
 	case "colour":

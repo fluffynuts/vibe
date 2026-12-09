@@ -94,3 +94,24 @@ func TestTheInstructionsAnAgentWithReviewsAlwaysLoadsSayToWritePRN(t *testing.T)
 		t.Errorf("the always-loaded instructions lack the rule:\n%s", merged)
 	}
 }
+
+// An agent with reviews (a page) is told, in what it always loads, to name files by their whole path, so the page can show them.
+func TestTheInstructionsAnAgentWithReviewsAlwaysLoadsSayToNameFilesInFull(t *testing.T) {
+	feature, err := os.ReadFile(filepath.Join(repoRoot(t), "library", "base", "review", "agent-instructions.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lay := layout.New(t.TempDir(), t.TempDir())
+	if err := state.Save(lay.Home, state.Instance{Name: "box", Profile: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, lay.HomePath("profiles", "p", "config.yaml"), "name: p\n")
+	writeFile(t, lay.HomePath("profiles", "p", "kit-instructions.md"), "## Other\n\nThings.\n\n"+string(feature))
+	merged, _, err := instructionsFor(lay, "box")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(merged, "path from the top of the folder you work in") {
+		t.Errorf("the always-loaded instructions don't say to name files in full:\n%s", merged)
+	}
+}

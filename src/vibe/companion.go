@@ -410,6 +410,9 @@ func permissionModeFor(inst state.Instance, kept profileChoice) *companion.Permi
 // cancel ends what the page has under way (see companion.Server.Cancel), for
 // 'vibe --cancel'; with no page served by this vibe, it ends nothing.
 func startCompanion(lay layout.Layout, args cliargs.Args, name string) (stop func(), serving bool, cancel func() []string, authors *authorDesk) {
+	// From here the page shares the process, asking sbx on its own, and then a terminal session may hold the terminal: nobody is
+	// to be asked to sign sbx in over either. The start has already got sbx ready (ensureSbxReady).
+	sbxrun.SetSignIn(nil)
 	stop = func() {}
 	cancel = func() []string { return nil }
 	vibeHome := lay.Home
@@ -487,7 +490,7 @@ func startCompanion(lay layout.Layout, args cliargs.Args, name string) (stop fun
 	}
 	// One for the page's colour and its picker: they share what was last found of the theme.
 	theme := themeDeskFor(lay, name, inst, agent)
-	srv, err := companion.Start(companion.Config{
+	srv, err := servePage(companion.Config{
 		Sandbox:                name,
 		Agent:                  agent,
 		Token:                  token,
@@ -518,6 +521,7 @@ func startCompanion(lay layout.Layout, args cliargs.Args, name string) (stop fun
 		SignIn:                 signInFor(name, agent),
 		SignInStart:            signInStartFor(name, agent),
 		SignInAPIKey:           signInAPIKeyFor(agent),
+		SignInTrial:            signInTrialFor(name, agent, inst.Target, profileChoice{lay: lay, profile: inst.Profile}),
 		Packages:               packageDesk(desk),
 		PackageConfig:          workspaceConfig,
 		PackageSync:            packageSyncOf(packageSync),
@@ -611,6 +615,18 @@ func noteBelowRepositoryTop(folder string) {
 // screen doesn't start it again then.
 var stoppedOnPurpose atomic.Bool
 
+// sandboxBeingChanged is set while the Admin tab stops, restarts, rebuilds, re-composes or restores the sandbox: it is gone or
+// stopped for a while, and the page coming back to the screen doesn't start it (see companionAdmin.do).
+var sandboxBeingChanged atomic.Bool
+
+// sandboxGone is set when an action of the Admin tab failed after taking the sandbox away (a rebuild whose create failed): the
+// job has said so, and what to do. The page waking a sandbox that isn't there only added "not found … please report this".
+// The next action that takes the sandbox away clears it, as it may make one.
+var sandboxGone atomic.Bool
+
+// sandboxExists is sbxrun.Exists, apart for tests.
+var sandboxExists = sbxrun.Exists
+
 // keepAwakeFor is what the companion page asks for while it's in view, and
 // the page's server while the agent is at work:
 // sbx stops a sandbox about a minute after nothing is attached to it, and
@@ -626,7 +642,7 @@ func keepAwakeFor(name string) func() string {
 		attachedMu.Lock()
 		busy := attached
 		attachedMu.Unlock()
-		if busy || stoppedOnPurpose.Load() {
+		if busy || stoppedOnPurpose.Load() || sandboxBeingChanged.Load() || sandboxGone.Load() {
 			return ""
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), statusWithin)
@@ -775,7 +791,7 @@ func startFailure(err error) string {
 	if errors.As(err, &signedOut) {
 		return "sbx is signed out of Docker. Sign in from the Admin tab" + signedOut.Hint() + " (or run: sbx login)" + signedOut.LastResortNote()
 	}
-	return err.Error() + " (what sbx printed is in " + wakeLogFile() + ")"
+	return err.Error() + " (what sbx printed is in " + wakeLogFile() + ")" + rebootAdvice()
 }
 
 // startSandboxForPage starts sandbox name for the page. A variable for
