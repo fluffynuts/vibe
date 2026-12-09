@@ -419,6 +419,8 @@ type sessionHold struct {
 	mu     sync.Mutex
 	held   bool
 	resume chan struct{}
+	// away is closed when the session is held: the terminal's attachment is to end, its sandbox being taken away.
+	away chan struct{}
 }
 
 var hold = &sessionHold{}
@@ -429,7 +431,40 @@ func (h *sessionHold) begin() {
 	defer h.mu.Unlock()
 	if !h.held {
 		h.held, h.resume = true, make(chan struct{})
+		if h.away != nil {
+			close(h.away)
+			h.away = nil
+		}
 	}
+}
+
+// takenAway is closed when the session is next held, the sandbox being taken from under it.
+func (h *sessionHold) takenAway() <-chan struct{} {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.away == nil {
+		h.away = make(chan struct{})
+	}
+	return h.away
+}
+
+// attachmentEnds is what ends the terminal's attachment to the sandbox: stop (the session asked to end), or the session held
+// for a page's action that takes the sandbox away. sbx's own run was relied on to end when its sandbox went, and didn't (a
+// Windows VM, 2026-12-09: the agent's screen stayed, frozen, through a rebuild, and never attached again). done is called when
+// the attachment has ended, whatever ended it.
+func (h *sessionHold) attachmentEnds(stop <-chan struct{}) (ends <-chan struct{}, done func()) {
+	away, out, finished := h.takenAway(), make(chan struct{}), make(chan struct{})
+	go func() {
+		select {
+		case <-stop:
+			close(out)
+		case <-away:
+			close(out)
+		case <-finished:
+		}
+	}()
+	var once sync.Once
+	return out, func() { once.Do(func() { close(finished) }) }
 }
 
 // release lets a waiting session attach again, the sandbox being back.

@@ -65,7 +65,9 @@ func finish(lay layout.Layout, args cliargs.Args, name string) error {
 			go trySignInFromTerminalAtStart(lay, name)
 		})
 		setAttached(true)
-		code, err = sbxrun.Run(name, session.StopRequested())
+		ends, attachmentEnded := hold.attachmentEnds(session.StopRequested())
+		code, err = sbxrun.Run(name, ends)
+		attachmentEnded()
 		setAttached(false)
 		if err != nil || stopAsked() {
 			break
