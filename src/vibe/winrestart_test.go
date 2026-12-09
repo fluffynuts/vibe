@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -71,4 +72,54 @@ func TestABannerIsABoxWithItsLinesCentred(t *testing.T) {
 			t.Errorf("%q isn't centred: %d before, %d after", text, left, right)
 		}
 	}
+}
+
+// Windows' word that a restart is due can be wrong too: on a terminal the user is asked whether to start anyway, and told
+// no (or with no one to ask) it stands. Any other reason a VM can't start isn't asked about.
+func TestARestartDueCanBeStartedPastWhenTheUserSaysSo(t *testing.T) {
+	due := restartStillPendingError(t.TempDir())
+	asked := ""
+	if err := startAnyway(due, func(q string) bool { asked = q; return true }); err != nil || !strings.Contains(asked, "anyway") {
+		t.Errorf("told yes: err %v, asked %q", err, asked)
+	}
+	if err := startAnyway(due, func(string) bool { return false }); !errors.Is(err, errRestartDue) {
+		t.Errorf("told no: %v", err)
+	}
+	if err := startAnyway(due, nil); !errors.Is(err, errRestartDue) {
+		t.Errorf("no one to ask: %v", err)
+	}
+	other := errors.New("/dev/kvm is missing")
+	if err := startAnyway(other, func(string) bool { t.Error("asked about another reason"); return true }); err != other {
+		t.Errorf("another reason: %v", err)
+	}
+}
+
+// With no one to ask (a page's action), the refusal says how to get past it: start from a terminal, or delete the note.
+func TestARestartDueSaysHowToStartAnyway(t *testing.T) {
+	home := t.TempDir()
+	err := restartStillPendingError(home)
+	for _, want := range []string{"restart Windows", "anyway", pendingRestartPath(home)} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("doesn't say %q: %v", want, err)
+		}
+	}
+}
+
+// A sandbox that starts shows the features work, however it came to start: the note of a restart due goes.
+func TestASandboxThatStartsClearsTheNoteOfARestartDue(t *testing.T) {
+	home := t.TempDir()
+	noteRestartPending(home, time.Now())
+	sandboxStartedSoFeaturesWork(home)
+	if _, err := os.Stat(pendingRestartPath(home)); !os.IsNotExist(err) {
+		t.Error("the note is kept after a sandbox started")
+	}
+	if _, err := os.Stat(featuresEnabledPath(home)); err != nil {
+		t.Errorf("the features aren't recorded as on: %v", err)
+	}
+}
+
+// restartStillPendingError is the refusal for vibeHome, with a note there and a restart due.
+func restartStillPendingError(vibeHome string) error {
+	noteRestartPending(vibeHome, time.Now())
+	return restartStillPending(vibeHome, true)
 }

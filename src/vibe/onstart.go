@@ -28,6 +28,7 @@ func nudgeOnStart(lay layout.Layout, name string, reached func()) {
 		return
 	}
 	reached()
+	sandboxStartedSoFeaturesWork(vibeHome)
 	writePublishedURLs(vibeHome, name, logf)
 	zone := recordedTimezone(vibeHome, name)
 	if err := timezone.Apply(name, zone); err != nil {

@@ -410,7 +410,7 @@ func run(argv []string) error {
 		if args.Path != "" {
 			return fmt.Errorf("--update-sandboxes takes no path argument")
 		}
-		if err := vmCheck(); err != nil {
+		if err := vmCheckOrAsk(); err != nil {
 			return err
 		}
 		return doUpdateSandboxes(lay, args.Force)
@@ -444,7 +444,7 @@ func run(argv []string) error {
 	}
 
 	if startsAVM(args) {
-		if err := vmCheck(); err != nil {
+		if err := vmCheckOrAsk(); err != nil {
 			return err
 		}
 	}
