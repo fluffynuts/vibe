@@ -4351,7 +4351,7 @@
       const status = $('signin-status')
       status.replaceChildren(
         el('span', { text: why + res.body.busy.join(', ') + '.' }),
-        offerBar(el('button', { type: 'button', text: rebuild ? 'Rebuild now' : 'Restart now', onclick: () => restartForSignIn(Object.assign({}, how, { anyway: true })) })))
+        offerBar(el('button', { type: 'button', text: rebuild ? 'Rebuild anyway' : 'Restart anyway', onclick: () => restartForSignIn(Object.assign({}, how, { anyway: true })) })))
       status.hidden = false
       offeringBelowTheCard()
       return

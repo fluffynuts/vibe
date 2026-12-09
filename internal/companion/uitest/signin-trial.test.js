@@ -57,12 +57,12 @@ test('a sandbox that needs a rebuild for its sign-in says so on the card, with R
     await p.click(rebuild)
     assert.deepEqual(asked, [{ rebuild: true }])
     assert.match(p.$('signin-status').textContent, /this terminal's session \(vibe, PID 42\)/)
-    assert.ok(p.button('Rebuild now', p.$('signin-status')), 'what it would stop is said without a way to go ahead')
+    assert.ok(p.button('Rebuild anyway', p.$('signin-status')), 'what it would stop is said without a way to go ahead')
     assert.equal(rebuildButtons(p).length, 1, 'two Rebuild now buttons, one of which only says the same again')
   } finally { p.close() }
 })
 
-const rebuildButtons = (p) => Array.from(p.$('panel-admin').querySelectorAll('button')).filter((b) => b.textContent === 'Rebuild now' && !b.hidden && !b.closest('[hidden]'))
+const rebuildButtons = (p) => Array.from(p.$('panel-admin').querySelectorAll('button')).filter((b) => /^Rebuild (now|anyway)$/.test(b.textContent) && !b.hidden && !b.closest('[hidden]'))
 
 test('a sandbox that needs a rebuild for its sign-in is said on the Conversation tab', async () => {
   const { p } = await pageWith({ part: NEEDS_REBUILD })
@@ -194,10 +194,10 @@ test('a rebuild offered below the card is the only Rebuild now, though the card 
     signIn: NEEDS_REBUILD,
   })
   try {
-    assert.ok(p.button('Rebuild now', p.$('signin-status')), 'no Rebuild now below the card')
+    assert.ok(p.button('Rebuild anyway', p.$('signin-status')), 'no Rebuild now below the card')
     assert.match(p.$('signin-agent').textContent, /Needs a rebuild/)
     assert.equal(rebuildButtons(p).length, 1, 'two Rebuild now buttons')
-    const offer = p.button('Rebuild now', p.$('signin-status'))
+    const offer = p.button('Rebuild anyway', p.$('signin-status'))
     assert.ok(!offer.classList.contains('small'), "the offer's button is smaller than the card's others")
     assert.ok(offer.closest('.bar'), "the offer's button is in the line of text, not on a line of its own as the card's others")
   } finally { p.close() }
@@ -226,21 +226,21 @@ test('a sign-in whose check fails, not refused, still goes on to the restart, an
   try {
     assert.deepEqual(p.host.restarts, [{ signedIn: true }])
     assert.match(p.$('signin-status').textContent, /this terminal's session \(vibe, PID 42\)/)
-    assert.ok(p.button('Rebuild now', p.$('signin-status')), 'no Rebuild now')
+    assert.ok(p.button('Rebuild anyway', p.$('signin-status')), 'no Rebuild now')
     assert.doesNotMatch(p.$('signin-status').textContent, /refuses/, 'a check that failed is said as a refusal')
     assert.match(p.$('signin-status').textContent, /isn't using the new sign-in yet/)
   } finally { p.close() }
 })
 
-test('a restart that would stop something says what, and waits for Restart now', async () => {
+test('a restart that would stop something says what, and waits for Restart anyway', async () => {
   const p = await signingInThen({
     restart: (body) => (body.anyway ? { restarting: true } : { status: 409, body: { error: 'restarting the sandbox would stop what is running in it', busy: ['a terminal session (vibe, PID 42)'] } }),
     found: [REFUSED_TRY, { state: 'works' }],
   })
   try {
     assert.match(p.$('signin-status').textContent, /a terminal session \(vibe, PID 42\)/)
-    const now = p.button('Restart now', p.$('signin-status'))
-    assert.ok(now, 'no Restart now')
+    const now = p.button('Restart anyway', p.$('signin-status'))
+    assert.ok(now, 'no Restart anyway')
     now.click()
     await p.settle()
     assert.deepEqual(p.host.restarts, [{ signedIn: true }, { signedIn: true, anyway: true }])
@@ -260,7 +260,7 @@ test('a sign-in the host answers with a rebuild says so while it runs, then goes
   } finally { p.close() }
 })
 
-test('a rebuild that would stop something says it is a rebuild, why, and waits for Rebuild now', async () => {
+test('a rebuild that would stop something says it is a rebuild, why, and waits for Rebuild anyway', async () => {
   const p = await signingInThen({
     restart: (body) => (body.anyway ? { restarting: true, rebuild: true } : { status: 409, body: { error: 'busy', busy: ['a terminal session (vibe, PID 42)'], rebuild: true } }),
     found: [REFUSED_TRY, { state: 'works' }],
@@ -270,7 +270,7 @@ test('a rebuild that would stop something says it is a rebuild, why, and waits f
     assert.match(said, /API key/)
     assert.match(said, /rebuil/i)
     assert.match(said, /a terminal session \(vibe, PID 42\)/)
-    const now = p.button('Rebuild now', p.$('signin-status'))
+    const now = p.button('Rebuild anyway', p.$('signin-status'))
     assert.ok(now, 'no Rebuild now')
     now.click()
     await p.settle()
@@ -495,7 +495,7 @@ test('a rebuild asked for after a restart that did not do is not said to be of a
     const busy = p.$('signin-status').textContent
     assert.match(busy, /this terminal's session/)
     assert.doesNotMatch(busy, /made while sbx held an API key/)
-    await p.click(p.button('Rebuild now', p.$('signin-status')))
+    await p.click(p.button('Rebuild anyway', p.$('signin-status')))
     assert.doesNotMatch(p.host.duringJob || '', /made while sbx held an API key/)
     assert.match(p.host.duringJob || '', /Rebuilding the sandbox/)
   } finally { p.close() }
