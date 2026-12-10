@@ -69,10 +69,10 @@ func agentWorkFrom(body io.Reader) (agentWork, error) {
 	return work, nil
 }
 
-// confirmRestart asks whether to restart after all, for what it would
-// interrupt. A variable so tests can stand in for the user.
-var confirmRestart = func() bool {
-	return confirmDefault(false, false, "Restart anyway?")
+// confirmEnding asks question (whether to restart or stop after all), for
+// what it would interrupt. A variable so tests can stand in for the user.
+var confirmEnding = func(question string) bool {
+	return confirmDefault(false, false, question)
 }
 
 // restartFolder is --restart's first half: whatever vibe has target, in a
@@ -96,25 +96,36 @@ func restart(vibeHome, name, target string, claims []running.Claim, force bool) 
 		note("no vibe was running for %s — starting one", target)
 		return modeNone, nil
 	}
-	interrupts, busy := interruptionsOf(vibeHome, name, target, claims)
-	if busy != nil {
-		return modeNone, fmt.Errorf("%w, then restart", busy)
-	}
-	if len(interrupts) > 0 && !force {
-		if !canAsk() {
-			return modeNone, fmt.Errorf("not restarting: %s — run it again with -f to restart anyway", strings.Join(interrupts, "; "))
-		}
-		for _, line := range interrupts {
-			note("%s", line)
-		}
-		if !confirmRestart() {
-			return modeNone, fmt.Errorf("aborted — nothing restarted")
-		}
+	if err := askBeforeEnding(vibeHome, name, target, claims, force, "restart", "restarting", "restarted", "Restart anyway?"); err != nil {
+		return modeNone, err
 	}
 	if err := endVibes(vibeHome, claims, "nothing was restarted"); err != nil {
 		return modeNone, err
 	}
 	return modeOf(claims), nil
+}
+
+// askBeforeEnding is the question before ending the vibes among claims, to verb (restart, stop) target's sandbox name:
+// what that would interrupt is asked about first unless force, and refused with no terminal to ask on. A folder held
+// for a rebuild is refused even with force.
+func askBeforeEnding(vibeHome, name, target string, claims []running.Claim, force bool, verb, verbing, done, question string) error {
+	interrupts, busy := interruptionsOf(vibeHome, name, target, claims)
+	if busy != nil {
+		return fmt.Errorf("%w, then %s", busy, verb)
+	}
+	if len(interrupts) == 0 || force {
+		return nil
+	}
+	if !canAsk() {
+		return fmt.Errorf("not %s: %s — run it again with -f to %s anyway", verbing, strings.Join(interrupts, "; "), verb)
+	}
+	for _, line := range interrupts {
+		note("%s", line)
+	}
+	if !confirmEnding(question) {
+		return fmt.Errorf("aborted — nothing %s", done)
+	}
+	return nil
 }
 
 // interruptionsOf is what ending the vibes among claims, for target's sandbox

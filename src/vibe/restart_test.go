@@ -13,10 +13,10 @@ import (
 func restartStandIns(t *testing.T, answering, known, terminal, yes bool) (ended *[]int, asked *bool) {
 	t.Helper()
 	ended, asked = new([]int), new(bool)
-	oldActivity, oldConfirm, oldStop, oldAsk := agentActivity, confirmRestart, stopVibe, canAsk
-	t.Cleanup(func() { agentActivity, confirmRestart, stopVibe, canAsk = oldActivity, oldConfirm, oldStop, oldAsk })
+	oldActivity, oldConfirm, oldStop, oldAsk := agentActivity, confirmEnding, stopVibe, canAsk
+	t.Cleanup(func() { agentActivity, confirmEnding, stopVibe, canAsk = oldActivity, oldConfirm, oldStop, oldAsk })
 	agentActivity = func(string, string) (agentWork, bool) { return agentWork{Answering: answering}, known }
-	confirmRestart = func() bool { *asked = true; return yes }
+	confirmEnding = func(string) bool { *asked = true; return yes }
 	stopVibe = func(_ string, pid int) (bool, error) { *ended = append(*ended, pid); return false, nil }
 	canAsk = func() bool { return terminal }
 	return ended, asked
@@ -137,5 +137,73 @@ func TestAgentWorkIsReadFromThePagesPoll(t *testing.T) {
 	}
 	if _, err := agentWorkFrom(strings.NewReader("not json")); err == nil {
 		t.Error("a body that isn't the poll's read as idle")
+	}
+}
+
+// --stop ends the vibes attached to the sandbox too, so it asks first as --restart does: it had no such question, and
+// stopped an agent part-way through a turn, or with work in the background, unasked.
+func TestStoppingAsksBeforeInterruptingAnything(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		claims []running.Claim
+		work   agentWork
+	}{
+		{"an agent part-way through a turn", []running.Claim{{PID: 7, Headless: true}}, agentWork{Answering: true}},
+		{"an agent with work in the background", []running.Claim{{PID: 7, Headless: true}}, agentWork{Background: 2}},
+		{"a terminal session", []running.Claim{{PID: 8}}, agentWork{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ended, asked := restartStandIns(t, false, true, true, false)
+			agentActivity = func(string, string) (agentWork, bool) { return tc.work, true }
+			err := stopFolder(t.TempDir(), "box", "/work", tc.claims, false)
+			if !*asked || len(*ended) != 0 || err == nil || !strings.Contains(err.Error(), "nothing stopped") {
+				t.Errorf("asked %v, ended %v, err %v; want asked, and nothing ended on a no", *asked, *ended, err)
+			}
+			ended, _ = restartStandIns(t, false, true, true, true)
+			agentActivity = func(string, string) (agentWork, bool) { return tc.work, true }
+			if err := stopFolder(t.TempDir(), "box", "/work", tc.claims, false); err != nil || len(*ended) != 1 {
+				t.Errorf("on a yes: ended %v, err %v", *ended, err)
+			}
+		})
+	}
+}
+
+func TestStoppingAnIdleHeadlessVibeOrNoneDoesntAsk(t *testing.T) {
+	ended, asked := restartStandIns(t, false, true, true, false)
+	if err := stopFolder(t.TempDir(), "box", "/work", []running.Claim{{PID: 7, Headless: true}}, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := stopFolder(t.TempDir(), "box", "/work", nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if *asked || len(*ended) != 1 {
+		t.Errorf("asked %v, ended %v; want the idle one ended unasked", *asked, *ended)
+	}
+}
+
+func TestForceStopsWithoutAsking(t *testing.T) {
+	ended, asked := restartStandIns(t, true, true, false, false)
+	if err := stopFolder(t.TempDir(), "box", "/work", []running.Claim{{PID: 8}, {PID: 9, Headless: true}}, true); err != nil {
+		t.Fatal(err)
+	}
+	if *asked || len(*ended) != 2 {
+		t.Errorf("asked %v, ended %v; want both ended unasked", *asked, *ended)
+	}
+}
+
+func TestStoppingWithNoTerminalRefusesToInterrupt(t *testing.T) {
+	ended, _ := restartStandIns(t, true, true, false, true)
+	err := stopFolder(t.TempDir(), "box", "/work", []running.Claim{{PID: 7, Headless: true}}, false)
+	if err == nil || !strings.Contains(err.Error(), "not stopping") || !strings.Contains(err.Error(), "-f to stop anyway") || len(*ended) != 0 {
+		t.Errorf("err %v, ended %v", err, *ended)
+	}
+}
+
+// The page's Stop is refused while a rebuild holds the folder; so is the command's, even with -f.
+func TestAFolderBeingRebuiltIsntStopped(t *testing.T) {
+	ended, _ := restartStandIns(t, false, true, true, true)
+	err := stopFolder(t.TempDir(), "box", "/work", []running.Claim{{PID: 7, Work: "rebuilding sandbox 'box'"}}, true)
+	if err == nil || !strings.HasSuffix(err.Error(), ", then stop") || len(*ended) != 0 {
+		t.Errorf("err %v, ended %v", err, *ended)
 	}
 }

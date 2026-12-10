@@ -340,8 +340,11 @@ vibe                       # use $PWD, profile derived from its folder name
 vibe /path/to/code         # use an explicit folder
 vibe -n/--name custom .    # override the derived sandbox name
 vibe -p/--profile foo      # use profile "foo" instead of the derived one
-vibe -s/--stop [path]      # stop the sandbox for path (default: $PWD); with -f,
-                           #    no sandbox there isn't an error
+vibe -s/--stop [path]      # stop the sandbox for path (default: $PWD), asking
+                           #    first when that would cut off an agent's turn,
+                           #    its background work or a terminal session; with
+                           #    -f, it doesn't ask, and no sandbox there isn't
+                           #    an error
 vibe --cancel [path]       # cancel what the companion page for path has under way
                            #    (the agent's turn, an Admin action); the sandbox
                            #    keeps running
@@ -973,7 +976,7 @@ foreground instead, for tmux, `nohup` or a systemd user unit.
 
 It carries on until another vibe asks it to stop (or, in the foreground, Ctrl-C or SIGTERM), and then
 saves the agent's memories (after Ctrl-C, it leaves the sandbox running).
-`vibe --stop` ends it too, then stops the sandbox: with no terminal, nobody would see it carry on
+`vibe --stop` ends it too (asking first, as `--restart` does, when its agent is part-way through a turn or has work running in the background), then stops the sandbox: with no terminal, nobody would see it carry on
 without one, still running an old vibe after an `--upgrade`, say. Stop on the Profiles page does the
 same. Stop on its own page's Admin tab stops just the sandbox and keeps the page up, as you're looking
 at it; its Start brings the sandbox back, and vibe runs its start-up again. sbx itself stops a sandbox

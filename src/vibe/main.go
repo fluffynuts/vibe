@@ -29,8 +29,10 @@ const usage = `vibe — open (creating if needed) a sandbox for a project folder
   vibe -p/--profile foo      use profile "foo" instead of the derived one
   vibe -s/--stop [path]      end any vibe attached to the sandbox for path
                              (default: $PWD), saving its agent's memories,
-                             and stop the sandbox; with -f, no sandbox there
-                             isn't an error
+                             and stop the sandbox; asks first when that cuts
+                             off an agent's turn, its background work or a
+                             terminal session; with -f, it doesn't ask, and
+                             no sandbox there isn't an error
   vibe --cancel [path]       cancel what the companion page for path has under
                              way (the agent's turn, an Admin action), leaving
                              the sandbox running
