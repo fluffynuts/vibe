@@ -4545,9 +4545,10 @@
         '. Once it answers again, the Admin tab says what state the sandbox is in, and Check now tries the agent.')
       return
     }
-    if (job && job.error && !job.cancelled && what === 'rebuild' && job.gone) {
+    if (job && job.error && !job.cancelled && what === 'rebuild' && (job.gone || job.unknown)) {
       const status = $('signin-status')
-      if (job.again) status.replaceChildren(el('span', { text: 'The rebuild failed again: ' + job.error + '. ' + lookFurther("the Admin tab's Last action") + ' Rebuild… on the Admin tab tries once more.' }))
+      if (!job.gone && !job.again) status.replaceChildren(el('span', { text: 'The rebuild failed: ' + job.error + '. ' + SBX_UNKNOWN + " The Admin tab's Last action offers Try again once sbx answers and says there is none." }))
+      else if (job.again) status.replaceChildren(el('span', { text: 'The rebuild failed again: ' + job.error + '. ' + lookFurther("the Admin tab's Last action") + ' Rebuild… on the Admin tab tries once more.' }))
       else {
         status.replaceChildren(el('span', { text: 'The rebuild failed: ' + job.error + '. ' + NONE_NOW }),
           offerBar(el('button', { type: 'button', text: 'Try again', onclick: () => restartForSignIn(Object.assign({}, how, { rebuild: true, anyway: true, again: true })) })))
@@ -4590,6 +4591,12 @@
   // (lookFurther, its log being where): a create that fails the same way twice (vibe's own retry, then the page's) will again, so no
   // third is offered.
   const NONE_NOW = "sbx couldn't make the sandbox, so there is none now. Try again makes it once more from its profile, with the agent's memories (a minute or two)."
+  // SBX_UNKNOWN is what is said of a rebuild that failed while sbx isn't answering: Try again waits for an answer.
+  const SBX_UNKNOWN = "vibe can't tell whether the sandbox is there: sbx isn't answering (`sbx ls` in a terminal shows whether sbx itself is stuck)."
+
+  // sandboxGone says the admin status st found no sandbox: sbx answered, and has none. One sbx didn't answer says exists false too.
+  const sandboxGone = (st) => !!st && !st.error && st.exists === false
+
   const lookFurther = (where) => "It isn't offered again, as a create that fails the same way twice is likely to go on failing: " + where +
     " says what sbx said, and where the kit it was given is kept for a look, and `sbx ls` in a terminal shows what sbx has."
 
@@ -4607,8 +4614,12 @@
         if (res.ok) {
           unanswered = 0
           const job = res.body.job
-          // gone: the sandbox isn't there after it (a rebuild whose create failed), which a Try again is offered for.
-          if (!(job && job.running)) return job ? Object.assign({ gone: !!res.body.status && res.body.status.exists === false }, job) : null
+          // gone: the sandbox isn't there after it (a rebuild whose create failed), which a Try again is offered for; unknown: sbx
+          // didn't answer, so whether it is there isn't known.
+          if (!(job && job.running)) {
+            const st = res.body.status
+            return job ? Object.assign({ gone: sandboxGone(st), unknown: !!st && !!st.error }, job) : null
+          }
           if (job.warning) signInProblem(job.warning)
         } else unanswered++
       } catch (e) { unanswered++ }
@@ -5457,16 +5468,24 @@
     renderAdminBackups(st.backups || [], busy)
   }
 
-  // renderRebuildAgain offers, under a rebuild that failed and left no sandbox, to try it again: once (see NONE_NOW, lookFurther). Drawn only
-  // when the job changes, so a poll doesn't take the button from under a click.
+  // renderRebuildAgain offers, under a rebuild that failed and left no sandbox, to try it again: once (see NONE_NOW, lookFurther). While
+  // sbx isn't answering, vibe can't tell whether the sandbox is there (sbx said exists false only for want of an answer), so it says
+  // that instead, and offers Try again once sbx answers. Drawn only when what it says changes, so a poll doesn't take the button from
+  // under a click.
   function renderRebuildAgain(job, st) {
     const box = $('admin-job-again')
-    const gone = !!job && !job.running && !!job.error && !job.cancelled && job.kind === 'reinit' && !st.exists
-    box.hidden = !gone
-    const drawn = gone ? job.started + '|' + !!job.again : ''
+    const failed = !!job && !job.running && !!job.error && !job.cancelled && job.kind === 'reinit'
+    const gone = failed && sandboxGone(st)
+    const unknown = failed && !!st.error
+    box.hidden = !gone && !unknown
+    const drawn = gone || unknown ? job.started + '|' + !!job.again + '|' + gone : ''
     if (drawn === box.dataset.drawn) return
     box.dataset.drawn = drawn
-    if (!gone) { box.replaceChildren(); return }
+    if (!gone && !unknown) { box.replaceChildren(); return }
+    if (!gone && !job.again) {
+      box.replaceChildren(el('span', { text: SBX_UNKNOWN + ' Try again is offered here once sbx answers and says there is none; Rebuild… asks first, if you know better.' }))
+      return
+    }
     if (job.again) {
       box.replaceChildren(el('span', { text: 'It failed again. ' + lookFurther('the log above') + ' Rebuild… tries once more.' }))
       return
@@ -7603,7 +7622,7 @@
     }
     const left = drawFileRefs(nodes, (path) => files.has(path) ? path : null, (path) => why.get(path))
     // What is left is asked about again when the agent's turn ends (recheckPlainFiles): it may name a file before writing it.
-    left.forEach((n) => { if (/[\\/]/.test(n.dataset.path || '')) n.classList.add('file-plain') })
+    left.forEach((n) => { if (/[\\/]/.test(n.dataset.path || '')) stillPlain(n) })
     // A name without its folder (the agent's "update-info.ts", beside "local-tasks/update-version.ts") is looked for apart, and
     // after: the host walks the workspace for it, which must never hold up the paths' buttons. Where it found one file of that
     // name, the name shows that file.
@@ -7621,15 +7640,27 @@
         console.warn("vibe couldn't look for files by name:", err.message)
       }
     }
-    drawFileRefs(bare, (path) => found.get(path) || null).forEach((n) => n.classList.add('file-plain'))
+    drawFileRefs(bare, (path) => found.get(path) || null).forEach(stillPlain)
+  }
+
+  // stillPlain marks node, a path that isn't a file vibe can show, to be asked about again when the agent's turn or work ends
+  // (recheckPlainFiles): unless it was already asked about once the agent had nothing left running, when it had its chance.
+  function stillPlain(node) {
+    if (!node.dataset.settled) node.classList.add('file-plain')
   }
 
   // recheckPlainFiles asks again about the paths that weren't files when they were asked about, once the agent may have made
-  // them (its turn, or its work in the background, has ended): one ask for all of them; nothing else is drawn again.
-  function recheckPlainFiles() {
+  // them (its turn, or its work in the background, has ended): one ask for all of them; nothing else is drawn again. Asked
+  // with the agent idle (idle), they are settled: what is still plain then isn't asked about at later turns' ends, so the asking
+  // doesn't grow with the conversation (a page reload asks about everything once more).
+  function recheckPlainFiles(idle) {
     const plain = document.querySelectorAll('.file-plain')
     if (!plain.length) return
-    plain.forEach((n) => { n.classList.remove('file-plain'); n.classList.add('file-candidate') })
+    plain.forEach((n) => {
+      n.classList.remove('file-plain')
+      n.classList.add('file-candidate')
+      if (idle) n.dataset.settled = 'true'
+    })
     if (!fileCheckQueued) { fileCheckQueued = true; queueMicrotask(checkFileCandidates) }
   }
 
@@ -8574,7 +8605,7 @@
     if (ended && state.choice) choiceTurnEnded()
     if (ended) reviewTurnEnded()
     if (ended) staleTurnEnded()
-    if (ended || (wasBusy && !running && !background)) recheckPlainFiles()
+    if (ended || (wasBusy && !running && !background)) recheckPlainFiles(!running && !background)
     // A prompt sent while the agent answers is taken into its turn, as the console does.
     $('convo-send').disabled = false
     // Only while it answers: what it has left running in the background is offered once the stop has taken effect (offerToStopTasks).

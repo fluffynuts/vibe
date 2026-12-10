@@ -12,7 +12,10 @@
   rebuild from the page (a sign-in's, or the Admin tab's) fails both, the sandbox is gone; the page now offers Try again where it says so
   (the Admin tab's Last action card, and under the sign-in card). It rebuilds at once, without asking (nothing is left to lose), and
   restores the agent's memories from their store, as the next `vibe` in the folder would. One try only: a Try again that fails too says
-  where to look further (the log, the kit kept for a look, `sbx ls`) rather than offering another.
+  where to look further (the log, the kit kept for a look, `sbx ls`) rather than offering another. The sandbox is taken as gone only when sbx answered
+  and has none: sbx not answering also reads as no sandbox, and then the page says vibe can't tell, offers no Try again, and the
+  Admin tab offers it once sbx answers (the sign-in card, which doesn't look again, points there). Rebuild… on the Admin tab, which
+  asks first, is there throughout.
 - **Each Profiles row shows its folder's branch**, read on the host with go-git (`internal/folderbranch`, no git CLI) and no sbx call, by
   `GET /api/manage/branches` apart from taking stock, and again on coming back to the tab. The user now launches from that page.
 - **A click outside the Review tab's comments pane closes it**; one inside doesn't, nor a drag that starts inside (selecting a card's

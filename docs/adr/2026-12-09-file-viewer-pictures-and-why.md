@@ -3,7 +3,8 @@
 - **Status:** accepted, built 2026-12-09/10 on `feat/page-polish` (PR #47). Tried by hand by the user: png, jpg, webp, gif and SVG
   (picture and source); a text file named `.png` shown as text; a 9.6 MB picture; muted buttons and their tooltips (too big, not text,
   outside the folder); the first, last and all of a 5.6 MB log; Show it anyway for a 38.7 MB picture; a 111.5 MB log offering only its
-  first or last 1 MB and its path, the path copied being the one on the host; the last 1 MB numbered as the file's lines; a path named
+  first or last 1 MB and its path, the path copied being the one on the host (on Linux, and on a Windows VM, where Explorer opened
+  the copied path); the last 1 MB numbered as the file's lines; a path named
   before its file existed becoming a button when the background work that made it ended.
 - **Decided:** with the user, 2026-12-09 (pictures) and 2026-12-10 (the rest, asked for after trying the pictures).
 - **Came from:** `docs/plan-media-previews.md` §1 (`git show eefbf10:docs/plan-media-previews.md`; its §2, video and audio, stays a
@@ -37,13 +38,10 @@ user should never wonder why", and "the user should be in control, not us", with
   or by a link). The agent chooses these paths, so the folder is what keeps a page from showing anything else on the user's machine; the
   viewer says so.
 - **Paths still plain are asked about again** when the agent's turn, or its background work, ends: one ask for all of them. An agent
-  often names a file before writing it.
+  often names a file before writing it. Once asked with the agent idle (nothing running, nothing in the background), a path still plain
+  isn't asked about again, so the asking doesn't grow with the conversation; a page reload asks about everything once more.
 
 ## Consequences
 
 - What a button says is decided when it is drawn and not stored; a page reload asks again.
 - The check reads only a file's first 8 KB: a file that turns out not to be text when read whole is refused then.
-
-## Not verified
-
-Copy the path on a Windows host, by hand.

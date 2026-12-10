@@ -209,3 +209,22 @@ test("the last 1 MB is numbered as the file's lines are; past the ceiling, its l
     assert.match(p.$('file-view-part').textContent, /not numbered/i)
   } finally { p.close() }
 })
+
+test("a path still plain once the agent is idle again isn't asked about at later turns' ends: only the newer ones are", async () => {
+  const p = await whyPage('I will write `docs/never.md`.', { running: true })
+  try {
+    await p.every('pollConversation')
+    p.at.running = false
+    await p.every('pollConversation')
+    await p.settle()
+    const before = checks(p).length
+    p.at.running = true
+    p.at.events.push(said(3, 'And `docs/later.md`.'))
+    await p.every('pollConversation')
+    await p.settle()
+    p.at.running = false
+    await p.every('pollConversation')
+    await p.settle()
+    assert.deepEqual(checks(p).slice(before), [['docs/later.md'], ['docs/later.md']], 'asked when drawn, and at its turn\'s end; never docs/never.md again')
+  } finally { p.close() }
+})
