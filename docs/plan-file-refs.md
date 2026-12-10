@@ -1,5 +1,9 @@
 # Every file the agent names says what it is (building on feat/page-polish)
 
+**Done** on feat/page-polish (ee6cd9f, 723022d, 0e6fff7), hand-tested 2026-12-10. Beyond this plan: past the ceiling a text file
+offers only its first or last 1 MB and its path (no "all"); Copy the path gives the file's path on the user's machine; the last
+1 MB is numbered as the file's lines are, up to the ceiling (counting past it means reading it all).
+
 Asked 2026-12-10, after `not-really.png` (a text file named as a picture) wasn't a button, and pictures over 1 MB weren't either.
 The user should never wonder why one path is a button and another isn't, and should be in control: vibe guides them to the safe
 choice, it doesn't decide for them. Agreed the same day.
@@ -25,8 +29,8 @@ choice, it doesn't decide for them. Agreed the same day.
 ## How
 
 - `/api/workspace-files` answers `{files: [...], why: {path: {kind, message, size}}}`: kinds `tooBig`, `notText`, `outside`.
-  `outside` only for a path that names a real file outside (whole, or by `..`); checking existence outside is itself a look outside,
-  so it says only "outside the folder", never whether it exists.
+  `outside` for any path that leaves the folder (whole, by `..`, by `~` or by a link), whether or not anything is there: checking
+  existence outside is itself a look outside, so it is never checked, and never said.
 - `/api/workspace-file` takes `part=head|tail|all`; head and tail are the first or last 1 MB, cut at a line (and at a whole UTF-8
   character); all is up to the ceiling. The viewer says which part it shows ("the last 1 MB of 7.3 MB").
 - Page: candidates keep their path; muted ones are buttons with `aria-description` for the why; the recheck runs on the turn's end.
