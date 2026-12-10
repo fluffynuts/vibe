@@ -76,7 +76,8 @@ sizes, as qdirstat shows one (screenshot shared 2026-12-10): each folder with it
 size, how many items, files and subfolders it holds, and when it last changed; sorted largest first; expanding folder by folder.
 qdirstat's treemap (every file as a rectangle by size) is a nice-to-have after the tree, not a must.
 
-- **Where:** opened from the disk bar (phase 1), and from the Files tab when there is one (`docs/plan-editor.md`), on the
+- **Where:** a pop-over from the disk bar (phase 1): click the bar, browse the tree, with the treemap under it (the user's
+  choice, 2026-12-10: "a browseable view with a treemap"); also from the Files tab when there is one (`docs/plan-editor.md`), on the
   sandbox's own disks (`/` and the Docker disk), each mount counted on its own (`du -x`): the host's folders shared in are the
   host's and would swamp it.
 - **How:** one `sbx exec` per level opened, not one per folder (see the lesson on minimising sbx calls): `du` to a depth of 2 or 3
@@ -84,6 +85,16 @@ qdirstat's treemap (every file as a rectangle by size) is a nice-to-have after t
   it says so as it goes, and can be stopped.
 - **What it offers:** the path to copy; perhaps "Ask the agent about this folder". Deleting from the page is not part of it (the
   agent, or the user in a terminal, does that).
+
+- **Space held by deleted files (seen 2026-12-10):** the full sandbox was freed by restarting it alone: files deleted while a
+  process still had them open keep their space until that process lets go, and no folder tree shows them. The pop-over lists them
+  in a row of its own ("held by running programs after being deleted"): each `/proc/<pid>/fd/*` whose link ends " (deleted)",
+  with the program (`/proc/<pid>/comm`, its command line), the file's old path and its size (`stat -L` on the fd). Checked in a
+  sandbox the same day: a 50 MB file held open by `sleep` and deleted was found with its pid, path and exact size. The same
+  exec as the tree, run as root (sbx exec), as another user's processes' fds can't be read otherwise. Also a hint when `df`'s
+  used is well above the tree's total. **Offers:** stop that program (asking first, naming it; the agent's own processes are
+  among them), or empty the file in place (`: > /proc/<pid>/fd/<n>`, which frees the space without stopping anything, but the
+  program may not expect it: say so); restarting the sandbox frees all of it, as it did here.
 
 ### Choosing a larger disk at setup (asked 2026-12-10)
 
