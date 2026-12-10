@@ -1060,6 +1060,12 @@ dialog.file-view header button svg { width: 14px; height: 14px; fill: none; stro
 #file-view-body .fv-line.marked { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 /* An empty file has no lines to number: said in the middle of the viewer. */
 #file-view-body .fv-empty { text-align: center; color: var(--muted); padding: 4em 0; margin: 0; }
+/* A file vibe won't show whole: still a button, muted, its tooltip saying why. */
+button.file-ref.not-shown code, button.file-ref.not-shown span { color: var(--muted); text-decoration: underline dotted; text-underline-offset: 3px; }
+/* Which part of a file too big to show whole is shown, with the others. */
+.file-view-part { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--line); color: var(--muted); }
+.file-view-part span { margin-right: 6px; }
+#file-view-body .fv-offers { display: flex; flex-wrap: wrap; gap: 6px; }
 /* An image or SVG on a light checkerboard, whatever the theme: a transparent one drawn in black would otherwise vanish on a dark page. */
 #file-view-body .fv-image { display: block; max-width: 100%; height: auto; margin: 0 auto;
   background: repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 0 / 16px 16px; }

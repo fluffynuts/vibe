@@ -7210,8 +7210,9 @@
     $('admin-instructions').replaceChildren(...(info.files || []).map((f) => instructionsEditor(f, info)))
   }
 
+  // sizeText is a size in bytes as a person reads it, as vibe writes it: 90 bytes, 312.4 KB, 4.2 MB.
   function sizeText(n) {
-    return n < 1024 ? n + ' bytes' : (n / 1024).toFixed(1) + ' KB'
+    return n < 1024 ? n + ' bytes' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB'
   }
 
   function instructionsEditor(file, info) {
@@ -7588,20 +7589,26 @@
     nodes.forEach((n) => n.classList.remove('file-candidate'))
     const paths = Array.from(new Set(nodes.map((n) => n.dataset.path)))
     const files = new Set()
+    const why = new Map()
     for (let i = 0; i < paths.length; i += FILES_PER_ASK) {
       try {
         const res = await api('/api/workspace-files?' + paths.slice(i, i + FILES_PER_ASK).map((p) => 'path=' + encodeURIComponent(p)).join('&'))
-        if (res.ok && Array.isArray(res.body.files)) res.body.files.forEach((f) => files.add(f))
-        else console.warn("vibe couldn't tell which paths are files it can show:", res.body && res.body.error)
+        if (res.ok && Array.isArray(res.body.files)) {
+          res.body.files.forEach((f) => files.add(f))
+          for (const [path, w] of Object.entries(res.body.why || {})) if (w && typeof w.message === 'string') why.set(path, w)
+        } else console.warn("vibe couldn't tell which paths are files it can show:", res.body && res.body.error)
       } catch (err) {
         console.warn("vibe couldn't tell which paths are files it can show:", err.message)
       }
     }
-    const left = drawFileRefs(nodes, (path) => files.has(path) ? path : null)
+    const left = drawFileRefs(nodes, (path) => files.has(path) ? path : null, (path) => why.get(path))
+    // What is left is asked about again when the agent's turn ends (recheckPlainFiles): it may name a file before writing it.
+    left.forEach((n) => { if (/[\\/]/.test(n.dataset.path || '')) n.classList.add('file-plain') })
     // A name without its folder (the agent's "update-info.ts", beside "local-tasks/update-version.ts") is looked for apart, and
     // after: the host walks the workspace for it, which must never hold up the paths' buttons. Where it found one file of that
     // name, the name shows that file.
-    const names = Array.from(new Set(left.map((n) => n.dataset.path).filter((p) => p && !/[\\/]/.test(p))))
+    const bare = left.filter((n) => n.dataset.path && !/[\\/]/.test(n.dataset.path))
+    const names = Array.from(new Set(bare.map((n) => n.dataset.path)))
     if (!names.length) return
     const found = new Map()
     for (let i = 0; i < names.length; i += FILES_PER_ASK) {
@@ -7614,29 +7621,43 @@
         console.warn("vibe couldn't look for files by name:", err.message)
       }
     }
-    drawFileRefs(left, (path) => found.get(path) || null)
+    drawFileRefs(bare, (path) => found.get(path) || null).forEach((n) => n.classList.add('file-plain'))
   }
 
-  // drawFileRefs makes each of nodes whose path where gives a file a button showing that file, and gives back those it didn't.
-  function drawFileRefs(nodes, where) {
+  // recheckPlainFiles asks again about the paths that weren't files when they were asked about, once the agent may have made
+  // them (its turn, or its work in the background, has ended): one ask for all of them; nothing else is drawn again.
+  function recheckPlainFiles() {
+    const plain = document.querySelectorAll('.file-plain')
+    if (!plain.length) return
+    plain.forEach((n) => { n.classList.remove('file-plain'); n.classList.add('file-candidate') })
+    if (!fileCheckQueued) { fileCheckQueued = true; queueMicrotask(checkFileCandidates) }
+  }
+
+  // drawFileRefs makes each of nodes whose path where gives a file a button showing that file, and one that whyOf says vibe
+  // won't show whole a button saying why (see fileRef), and gives back those it did neither for.
+  function drawFileRefs(nodes, where, whyOf = () => null) {
     const left = []
     for (const n of nodes) {
       const path = where(n.dataset.path)
+      const why = path ? null : whyOf(n.dataset.path)
       if (!n.isConnected) continue
-      if (!path) { left.push(n); continue }
+      if (!path && !why) { left.push(n); continue }
       const at = n.dataset.from ? { from: Number(n.dataset.from), to: Number(n.dataset.to) } : null
-      n.replaceWith(fileRef(path, n.dataset.label || n.textContent, !n.dataset.label, at))
+      n.replaceWith(fileRef(path || n.dataset.path, n.dataset.label || n.textContent, !n.dataset.label, at, why))
     }
     return left
   }
 
   // fileRef is a path the agent named, as a button showing that file over the conversation. It is never a
   // link: the agent chooses the path, so what comes of clicking is only the host reading it, if it is in the
-  // workspace, and the page showing it as text.
-  function fileRef(path, shown = path, asCode = true, at = null) {
+  // workspace, and the page showing it as text. One vibe won't show whole (why: too big, not text, outside the workspace) is
+  // muted, saying why: the viewer says so too, with what can be shown.
+  function fileRef(path, shown = path, asCode = true, at = null, why = null) {
     const words = asCode ? el('code', { text: shown }) : el('span', { text: shown })
-    const title = at ? 'Show ' + path + ' at ' + linesSaid(at) : shown === path ? 'Show this file' : 'Show ' + path
-    return el('button', { type: 'button', class: 'file-ref', title, onclick: () => viewFile(path, at) }, words)
+    const title = why ? path + ': ' + why.message
+      : at ? 'Show ' + path + ' at ' + linesSaid(at) : shown === path ? 'Show this file' : 'Show ' + path
+    return el('button', { type: 'button', class: 'file-ref' + (why ? ' not-shown' : ''), title, 'aria-description': why ? why.message : null,
+      onclick: () => viewFile(path, at) }, words)
   }
 
   // The viewer keeps a history as a browser does: each file followed from a link in it is a step on from the
@@ -7698,12 +7719,13 @@
     dialog.classList.remove('outside')
     $('file-view-copy').hidden = true
     $('file-view-mode').hidden = true
+    $('file-view-part').hidden = true
     $('file-view-body').replaceChildren(el('p', { class: 'muted', text: 'Loading…' }))
     if (!dialog.open) dialog.showModal()
     endOfPath()
     let res
     try {
-      res = await api('/api/workspace-file?path=' + encodeURIComponent(path))
+      res = await api('/api/workspace-file?path=' + encodeURIComponent(path) + (step.part ? '&part=' + step.part : ''), step.part === 'all' ? { timeout: 120000 } : undefined)
     } catch (err) {
       res = { ok: false, body: { error: "Couldn't ask vibe for it: " + err.message } }
     }
@@ -7711,11 +7733,12 @@
     if (mine !== viewer.loading) return
     if (!res.ok) {
       dialog.classList.toggle('outside', res.body.code === 'outside')
-      $('file-view-body').replaceChildren(el('p', { text: res.body.error || 'That file could not be shown.' }))
+      $('file-view-body').replaceChildren(el('p', { text: res.body.error || 'That file could not be shown.' }), ...refusedOffers(res.body, step))
       $('file-view-body').scrollTop = step.place || 0
       return
     }
     const body = $('file-view-body')
+    drawPartBar(res.body, step)
     if (res.body.image) {
       body.replaceChildren(el('img', { class: 'fv-image', src: res.body.image, alt: path }))
       viewer.drawn = true
@@ -7765,6 +7788,43 @@
     step.source = $('file-view-mode').textContent === 'Source'
     step.place = null
     return showStep()
+  }
+
+  // PARTS are what of a text file too big to show whole can be asked for, as the viewer offers them.
+  const PARTS = [['head', 'Show the first 1 MB'], ['tail', 'Show the last 1 MB'], ['all', null]]
+
+  // partButtons are the viewer's buttons for the parts of a file of size bytes other than shown: all of it says how much, and
+  // that the tab may be slow. A picture is shown whole, or not.
+  function partButtons(size, image, shown, step) {
+    const show = (part) => { step.part = part; step.place = null; return showStep() }
+    if (image) return shown === 'all' ? [] : [el('button', { type: 'button', class: 'small', text: 'Show it anyway (' + sizeText(size) + ')', onclick: () => show('all') })]
+    return PARTS.filter(([part]) => part !== shown).map(([part, words]) => el('button', { type: 'button', class: 'small',
+      text: words || 'Show all of it (' + sizeText(size) + ': the tab may be slow)', onclick: () => show(part) }))
+  }
+
+  // refusedOffers is what the viewer offers beside why it won't show a file: its parts, when it's only too big; else the path,
+  // to open it some other way; and, outside the workspace, why vibe holds to that.
+  function refusedOffers(body, step) {
+    const copyPath = () => el('button', { type: 'button', class: 'small', text: 'Copy the path', onclick: () => copyText(step.path) })
+    switch (body.code) {
+      case 'tooBig': return [el('p', { class: 'fv-offers' }, ...partButtons(body.size || 0, !!body.image, '', step))]
+      case 'outside': return [el('p', { class: 'muted', text: "vibe never shows files from outside that folder: the agent chooses these paths, and this keeps a page from showing it anything else on your machine." }),
+        el('p', { class: 'fv-offers' }, copyPath())]
+      case 'notText': return [el('p', { class: 'muted', text: 'It is ' + sizeText(body.size || 0) + ': open it with something that reads it.' }), el('p', { class: 'fv-offers' }, copyPath())]
+      case 'pastCeiling': return [el('p', { class: 'fv-offers' }, copyPath())]
+    }
+    return []
+  }
+
+  // drawPartBar says, over a file shown in part (or whole on asking), which part it is, with the others.
+  function drawPartBar(body, step) {
+    const bar = $('file-view-part')
+    if (!body.part) { bar.hidden = true; return }
+    const size = sizeText(body.size || 0)
+    const which = body.part === 'head' ? 'the first 1 MB of ' + size + ', to the end of a line'
+      : body.part === 'tail' ? 'the last 1 MB of ' + size + ', from the start of a line' : 'all of it, ' + size
+    bar.replaceChildren(el('span', { text: 'Showing ' + which + '.' }), ...partButtons(body.size || 0, !!body.image, body.part, step))
+    bar.hidden = false
   }
 
   // fileLines is text as a file's lines, the last one's newline not starting another.
@@ -8511,6 +8571,7 @@
     if (ended && state.choice) choiceTurnEnded()
     if (ended) reviewTurnEnded()
     if (ended) staleTurnEnded()
+    if (ended || (wasBusy && !running && !background)) recheckPlainFiles()
     // A prompt sent while the agent answers is taken into its turn, as the console does.
     $('convo-send').disabled = false
     // Only while it answers: what it has left running in the background is offered once the stop has taken effect (offerToStopTasks).
