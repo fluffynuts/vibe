@@ -14,3 +14,8 @@ import (
 func TryLock(f *os.File) error {
 	return unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
 }
+
+// Lock takes an exclusive lock on f, waiting for whoever has it to let it go.
+func Lock(f *os.File) error {
+	return unix.Flock(int(f.Fd()), unix.LOCK_EX)
+}

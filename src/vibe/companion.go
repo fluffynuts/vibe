@@ -23,6 +23,7 @@ import (
 	"vibe/internal/pathresolve"
 	"vibe/internal/policy"
 	"vibe/internal/portalloc"
+	"vibe/internal/quiethosts"
 	"vibe/internal/review"
 	"vibe/internal/sbxrun"
 	"vibe/internal/state"
@@ -531,6 +532,7 @@ func startCompanion(lay layout.Layout, args cliargs.Args, name string) (stop fun
 		Power:                  &powerDesk{lay: lay, own: name},
 		ThemeColor:             themeColorOf(theme),
 		Themes:                 themePickerOf(theme),
+		QuietHosts:             quietHostsIn(vibeHome),
 		KeepAwake:              keepAwakeFor(name),
 		SbxSignedOut:           sbxrun.NotSignedInSeen,
 		Log:                    func(line string) { note("%s", line) },
@@ -814,4 +816,12 @@ func packageDesk(desk *packagereq.Desk) companion.PackageDesk {
 		return nil
 	}
 	return desk
+}
+
+// quietHostsIn is the hosts never told of as blocked, kept in vibeHome for every sandbox's page.
+type quietHostsIn string
+
+func (h quietHostsIn) Load() ([]string, error) { return quiethosts.Load(string(h)) }
+func (h quietHostsIn) Change(add, remove []string) error {
+	return quiethosts.Change(string(h), add, remove)
 }

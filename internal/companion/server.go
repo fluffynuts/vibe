@@ -185,6 +185,8 @@ type Config struct {
 	ThemeColor func() string
 	// Themes is how the page changes that theme; nil means it can't.
 	Themes ThemePicker
+	// QuietHosts is the hosts the user said never to be told are blocked, in any sandbox; nil means the page keeps none.
+	QuietHosts QuietHosts
 	// Power is what the page's power menu and Profiles tab stop, restart and
 	// start vibes with; nil means the page has no such items.
 	Power Power
@@ -484,6 +486,7 @@ func (s *Server) apiRoutes() []apiRoute {
 		{"GET /api/power/log", s.serving(powerFeature, s.powerLog)},
 		{"GET /api/theme", s.authed(s.themeState)},
 		{"POST /api/theme", s.serving(themeFeature, s.themeSet)},
+		{"POST /api/quiet-hosts", s.serving(quietFeature, s.quietHostsChange)},
 		{"GET /api/admin", s.authed(s.adminState)},
 		{"POST /api/admin/do", s.serving(adminFeature, s.adminDo)},
 		{"POST /api/admin/upgrades", s.serving(adminFeature, s.adminCheckUpgrades)},
@@ -719,7 +722,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 			reviewClosed = rv.Closed != ""
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	st := map[string]interface{}{
 		"attention":             attention,
 		"sbxSignedOut":          s.cfg.SbxSignedOut != nil && s.cfg.SbxSignedOut(),
 		"packagesWaiting":       s.packagesWaitingCount(),
@@ -765,7 +768,18 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		"agentTrial":            s.lastTrial(),
 		// A page for no sandbox has only the Profiles tab.
 		"sandboxTabs": s.cfg.Sandbox != "",
-	})
+	}
+	// quietHosts are the hosts the page never tells of as blocked; a list that can't be read is said, as the page would
+	// otherwise tell of them all again with no word why.
+	if s.cfg.QuietHosts != nil {
+		hosts, err := s.cfg.QuietHosts.Load()
+		if err != nil {
+			st["quietHostsError"] = err.Error()
+			hosts = []string{}
+		}
+		st["quietHosts"] = hosts
+	}
+	writeJSON(w, http.StatusOK, st)
 }
 
 // gitInfo is the folder's git status, read at most every couple of seconds; nil when there's no folder or no repository.

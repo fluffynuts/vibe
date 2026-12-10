@@ -504,6 +504,17 @@ ul.plain li .spacer { flex: 1; }
 .review-scroller { display: inline-flex; align-items: center; gap: 2px; }
 /* the comment count: a button choosing the order the arrows go in */
 .review-order-wrap { position: relative; }
+/* A button with a ▾ beside it opening more of its kind (the blocked-hosts notice's Dismiss). */
+.split-wrap { position: relative; display: inline-flex; }
+.split-wrap > button:first-child:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.split-more { border-top-left-radius: 0; border-bottom-left-radius: 0; padding-left: 6px; padding-right: 6px; }
+.split-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; display: flex; flex-direction: column; width: max-content; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); box-shadow: 0 4px 12px rgba(0, 0, 0, .25); }
+.split-menu button { border: 0; background: none; color: var(--text); text-align: left; padding: 4px 8px; border-radius: 4px; font: inherit; cursor: pointer; white-space: nowrap; }
+.split-menu button:hover { background: var(--row-hover); }
+/* A host in the Network log the user said never to be told of. */
+.quiet-tag { margin-left: 8px; font-size: .85em; }
+td.actions { white-space: nowrap; }
+td.actions > button + button { margin-left: 4px; }
 .review-order-menu { position: absolute; left: 0; top: calc(100% + 4px); z-index: 5; display: flex; flex-direction: column; width: max-content; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); box-shadow: 0 4px 12px rgba(0, 0, 0, .25); }
 .review-order-menu button { border: 0; background: none; color: var(--text); text-align: left; padding: 4px 8px; border-radius: 4px; font: inherit; cursor: pointer; white-space: nowrap; }
 .review-order-menu button:hover:not(:disabled) { background: var(--row-hover); }

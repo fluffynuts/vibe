@@ -107,7 +107,12 @@
           <div id="convo-blocked" class="notice" role="status" hidden>
             <span id="convo-blocked-text"></span>
             <button type="button" id="convo-blocked-open">Open the Network log</button>
-            <button type="button" id="convo-blocked-dismiss" class="ghost" title="Don't tell me again about these hosts">Dismiss</button>
+            <span class="split-wrap">
+              <button type="button" id="convo-blocked-dismiss" class="ghost" title="Don't tell me again about these hosts, in this sandbox">Dismiss</button><button type="button" id="convo-blocked-more" class="ghost split-more" aria-haspopup="menu" aria-expanded="false" aria-controls="convo-blocked-menu" aria-label="More ways to dismiss" title="More ways to dismiss" hidden>▾</button>
+              <div id="convo-blocked-menu" class="split-menu" role="menu" aria-label="More ways to dismiss" hidden>
+                <button type="button" role="menuitem" id="convo-blocked-never" title="vibe keeps these hosts for every sandbox: they stay blocked, and the Network log tab still lists them, with Tell me again">Never tell me about these, in any sandbox</button>
+              </div>
+            </span>
           </div>
           <div class="convo-log-wrap">
             <div id="convo-log" class="convo-log" role="log" aria-live="polite"></div>

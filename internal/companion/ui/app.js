@@ -713,7 +713,8 @@
   // host blocked after the user saw it is news again, as is one that stops
   // being blocked (it is forgotten) and is blocked again. What's blocked while
   // the Network log tab is open is being looked at. A host the user dismissed
-  // is never news again.
+  // is never news again, nor is one on vibe's list of hosts never told of, in
+  // any sandbox.
   function noteBlocked(hosts, at) {
     state.newBlocked = []
     if (!Array.isArray(hosts)) return
@@ -728,7 +729,8 @@
     }
     if (JSON.stringify(kept) !== JSON.stringify(seen)) store.set(BLOCKED_SEEN, JSON.stringify(kept))
     const dismissed = dismissedBlocked()
-    state.newBlocked = hosts.filter((h) => !dismissed.includes(h) && (!has(kept, h) || blockedSince(when(h), kept[h])))
+    const quiet = state.quietHosts || []
+    state.newBlocked = hosts.filter((h) => !dismissed.includes(h) && !quiet.includes(h) && (!has(kept, h) || blockedSince(when(h), kept[h])))
   }
 
   function dismissBlocked() {
@@ -739,15 +741,57 @@
     showAllAttention()
   }
 
+  // changeQuietHosts asks vibe to add hosts to its list of those never told of as blocked, in any sandbox, or take them off
+  // it, and has the page go by the list it answers with. A change vibe couldn't keep is said, and nothing else changes.
+  async function changeQuietHosts(change) {
+    const res = await post('/api/quiet-hosts', change)
+    if (!res.ok) {
+      toast("vibe couldn't change the hosts never to tell you of: " + (res.body.error || 'error ' + res.status), true)
+      return false
+    }
+    state.quietHosts = res.body.quietHosts || []
+    noteBlocked(state.blockedHosts, state.blockedAt)
+    showAllAttention()
+    renderLog()
+    return true
+  }
+
+  async function neverTellBlocked() {
+    const hosts = state.newBlocked || []
+    if (!hosts.length) return
+    if (await changeQuietHosts({ add: hosts })) {
+      toast((hosts.length === 1 ? hosts[0] + ' is' : hosts.length + ' hosts are') + " still blocked, but you won't be told of " +
+        (hosts.length === 1 ? 'it' : 'them') + ' again in any sandbox. The Network log tab lists ' + (hosts.length === 1 ? 'it' : 'them') +
+        ', with Tell me again.')
+    }
+  }
+
+  function setUpBlockedMenu() {
+    const button = $('convo-blocked-more')
+    const menu = $('convo-blocked-menu')
+    const close = () => { menu.hidden = true; button.setAttribute('aria-expanded', 'false') }
+    button.addEventListener('click', () => {
+      if (!menu.hidden) { close(); return }
+      menu.hidden = false
+      button.setAttribute('aria-expanded', 'true')
+      $('convo-blocked-never').focus()
+    })
+    $('convo-blocked-never').addEventListener('click', () => { close(); return neverTellBlocked() })
+    menu.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); button.focus() } })
+    document.addEventListener('pointerdown', (ev) => { if (!menu.hidden && !ev.target.closest('#convo-blocked .split-wrap')) close() })
+  }
+
   // The conversation says too that hosts are newly blocked, as it is there the agent will have said it
   // couldn't get somewhere, and the Network log tab is where to let it.
   function renderBlockedNotice() {
     const hosts = state.newBlocked || []
     $('convo-blocked').hidden = hosts.length === 0
+    $('convo-blocked-more').hidden = !state.quietHosts
     if (!hosts.length) return
     const named = hosts.slice(0, 3).join(', ') + (hosts.length > 3 ? ' and ' + (hosts.length - 3) + ' more' : '')
     $('convo-blocked-text').textContent = (hosts.length === 1 ? '1 host the sandbox tried to reach is blocked: ' : hosts.length + ' hosts the sandbox tried to reach are blocked: ') +
-      named + '. You can unblock ' + (hosts.length === 1 ? 'it' : 'them') + ' in the Network log tab.'
+      named + '. You can unblock ' + (hosts.length === 1 ? 'it' : 'them') + ' in the Network log tab.' +
+      (state.quietHostsError ? ' (The hosts you said never to be told of are told of all the same: ' + state.quietHostsError + ')' : '')
   }
 
   // withBlockedNews is attention with the Network log tab's, when hosts are
@@ -1118,6 +1162,8 @@
       renderStaleWaiting(res.body.packagesStale || 0, res.body.packagesStaleProjects || [], true)
       state.blockedHosts = res.body.blockedHosts
       state.blockedAt = res.body.blockedAt
+      state.quietHosts = Array.isArray(res.body.quietHosts) ? res.body.quietHosts : null
+      state.quietHostsError = res.body.quietHostsError || ''
       noteBlocked(state.blockedHosts, state.blockedAt)
       refreshLogForNewBlocks()
       state.reviewAt = res.body.review ? res.body.reviewAt || '' : ''
@@ -1410,7 +1456,8 @@
     const entries = data.entries || []
     // Drawn again only when something it shows has changed: polls bring the same log most of the time, and drawing it afresh
     // clears the selection of anyone copying a host from it.
-    const drawnFor = JSON.stringify([entries, state.filter, state.search, Array.from(state.open).sort(), Array.from(state.updating.keys()).sort()])
+    const quiet = state.quietHosts || []
+    const drawnFor = JSON.stringify([entries, state.filter, state.search, Array.from(state.open).sort(), Array.from(state.updating.keys()).sort(), quiet])
     const logBody = $('log-table').tBodies[0]
     if (drawnKeys.get(logBody) === drawnFor) return
     drawnKeys.set(logBody, drawnFor)
@@ -1446,11 +1493,16 @@
       const waiting = !e.superseded && state.updating.has(e.host)
       const row = el('tr', { class: 'entry' + (e.superseded ? ' superseded' : ''), tabindex: '0', 'aria-expanded': String(state.open.has(key)) },
         el('td', { class: 'when', text: when(e.lastSeen) }),
-        el('td', { class: 'host', text: e.host }),
+        el('td', { class: 'host' }, e.host, quiet.includes(e.host)
+          ? el('span', { class: 'quiet-tag muted', text: 'not told of', title: "You said never to be told this host is blocked, in any sandbox: it is blocked all the same" })
+          : null),
         el('td', { class: 'num', text: String(e.hits || '') }),
         el('td', {}, waiting ? updatingCell() : statusCell(e.decision, e.superseded)),
         el('td', { class: 'mono', text: e.rule || '' }),
-        el('td', {}, e.superseded ? null : ((act) => { if (act && waiting) act.disabled = true; return act })(actionFor(e))))
+        el('td', { class: 'actions' }, e.superseded ? null : ((act) => { if (act && waiting) act.disabled = true; return act })(actionFor(e)),
+          quiet.includes(e.host) ? el('button', { type: 'button', class: 'small ghost', text: 'Tell me again',
+            title: 'Tell me again when this host is blocked, in every sandbox',
+            onclick: () => changeQuietHosts({ remove: [e.host] }) }) : null))
       const toggle = () => {
         if (state.open.has(key)) state.open.delete(key); else state.open.add(key)
         renderLog()
@@ -5312,6 +5364,7 @@
     })
     $('convo-blocked-open').addEventListener('click', () => select('log'))
     $('convo-blocked-dismiss').addEventListener('click', dismissBlocked)
+    setUpBlockedMenu()
     $('convo-stale-ask').addEventListener('click', askAgentToTidy)
     $('convo-stale-dismiss').addEventListener('click', dismissStale)
     $('admin-sync-stale-ask').addEventListener('click', askAgentToTidy)

@@ -768,7 +768,12 @@ restarts, as for files). Colours follow the theme, and what is copied is the cod
   one you haven't seen blocked. Opening the tab clears it, and a host you've seen and left blocked
   (or chose to block) doesn't raise it again; one that was allowed and is blocked again does. A
   browser's first visit takes what's already blocked as seen, so a long history isn't news, and the
-  dot is per browser. Hosts a rule now allows aren't counted.
+  dot is per browser. Hosts a rule now allows aren't counted. The Conversation tab says so too, with
+  **Dismiss** (not told of these hosts again, in this sandbox) and, beside it, ▾ **Never tell me about
+  these, in any sandbox**: for the hosts every new sandbox reaches for, such as an agent's telemetry.
+  vibe keeps those in `~/.vibe/quiet-hosts.yaml` (safe to edit by hand) for every sandbox's page. They
+  stay blocked, and this tab still lists them, marked **not told of**, with **Allow** as before and
+  **Tell me again**, which takes a host off the list.
 - **Network rules** — the rules that apply to the sandbox, a box to allow or block a host, and
   **Remove** for the sandbox's own rules. sbx forgets a sandbox's own rules (those scoped to it, made
   here, by approving a request, or with `sbx policy ... --sandbox`) when the sandbox is removed, so vibe
