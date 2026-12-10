@@ -7793,21 +7793,23 @@
   // PARTS are what of a text file too big to show whole can be asked for, as the viewer offers them.
   const PARTS = [['head', 'Show the first 1 MB'], ['tail', 'Show the last 1 MB'], ['all', null]]
 
-  // partButtons are the viewer's buttons for the parts of a file of size bytes other than shown: all of it says how much, and
-  // that the tab may be slow. A picture is shown whole, or not.
-  function partButtons(size, image, shown, step) {
+  // partButtons are the viewer's buttons for the parts of a file other than shown: all of it says how much, and that the tab
+  // may be slow, and isn't offered past the ceiling. A picture is shown whole, or not.
+  function partButtons(body, shown, step) {
+    const size = body.size || 0
     const show = (part) => { step.part = part; step.place = null; return showStep() }
-    if (image) return shown === 'all' ? [] : [el('button', { type: 'button', class: 'small', text: 'Show it anyway (' + sizeText(size) + ')', onclick: () => show('all') })]
-    return PARTS.filter(([part]) => part !== shown).map(([part, words]) => el('button', { type: 'button', class: 'small',
+    if (body.image) return shown === 'all' ? [] : [el('button', { type: 'button', class: 'small', text: 'Show it anyway (' + sizeText(size) + ')', onclick: () => show('all') })]
+    return PARTS.filter(([part]) => part !== shown && !(part === 'all' && body.pastCeiling)).map(([part, words]) => el('button', { type: 'button', class: 'small',
       text: words || 'Show all of it (' + sizeText(size) + ': the tab may be slow)', onclick: () => show(part) }))
   }
 
-  // refusedOffers is what the viewer offers beside why it won't show a file: its parts, when it's only too big; else the path,
-  // to open it some other way; and, outside the workspace, why vibe holds to that.
+  // refusedOffers is what the viewer offers beside why it won't show a file: its parts, when it's only too big (and the path, past
+  // the ceiling); else the path, to open it some other way; and, outside the workspace, why vibe holds to that. The path is
+  // where the file is on the user's machine, where vibe says: the agent's is the sandbox's.
   function refusedOffers(body, step) {
-    const copyPath = () => el('button', { type: 'button', class: 'small', text: 'Copy the path', onclick: () => copyText(step.path) })
+    const copyPath = () => el('button', { type: 'button', class: 'small', text: 'Copy the path', onclick: () => copyText(body.hostPath || step.path) })
     switch (body.code) {
-      case 'tooBig': return [el('p', { class: 'fv-offers' }, ...partButtons(body.size || 0, !!body.image, '', step))]
+      case 'tooBig': return [el('p', { class: 'fv-offers' }, ...partButtons(body, '', step), ...(body.pastCeiling ? [copyPath()] : []))]
       case 'outside': return [el('p', { class: 'muted', text: "vibe never shows files from outside that folder: the agent chooses these paths, and this keeps a page from showing it anything else on your machine." }),
         el('p', { class: 'fv-offers' }, copyPath())]
       case 'notText': return [el('p', { class: 'muted', text: 'It is ' + sizeText(body.size || 0) + ': open it with something that reads it.' }), el('p', { class: 'fv-offers' }, copyPath())]
@@ -7823,7 +7825,7 @@
     const size = sizeText(body.size || 0)
     const which = body.part === 'head' ? 'the first 1 MB of ' + size + ', to the end of a line'
       : body.part === 'tail' ? 'the last 1 MB of ' + size + ', from the start of a line' : 'all of it, ' + size
-    bar.replaceChildren(el('span', { text: 'Showing ' + which + '.' }), ...partButtons(body.size || 0, !!body.image, body.part, step))
+    bar.replaceChildren(el('span', { text: 'Showing ' + which + '.' }), ...partButtons(body, body.part, step))
     bar.hidden = false
   }
 

@@ -180,3 +180,60 @@ func TestTheFileCallTakesAPartAndSaysTheSizeOfWhatIsTooBig(t *testing.T) {
 		t.Errorf("a part that isn't one: %d", rec.Code)
 	}
 }
+
+// A text file past the ceiling can't be shown whole even on asking, so it says so, from the first: its parts are all it offers.
+func TestATextFilePastTheCeilingSaysItIsShownOnlyInPart(t *testing.T) {
+	old := maxEverShown
+	maxEverShown = 3 << 20
+	t.Cleanup(func() { maxEverShown = old })
+	ws, _ := workspaceWith(t, map[string]string{
+		"two.log":  strings.Repeat("a\n", 1<<20),
+		"four.log": strings.Repeat("a\n", 2<<20),
+		"huge.png": imageBytes["a.png"] + strings.Repeat("\x00", maxViewedImage),
+	})
+	_, why := lookAtFiles(ws, []string{"two.log", "four.log", "huge.png"})
+	if why["two.log"].PastCeiling || !strings.Contains(why["two.log"].Message, "1 MB") {
+		t.Errorf("two.log: %+v", why["two.log"])
+	}
+	if got := why["four.log"]; got.Kind != "tooBig" || !got.PastCeiling || !strings.Contains(got.Message, "3 MB") {
+		t.Errorf("four.log: %+v", got)
+	}
+	if got := why["huge.png"]; got.Kind != "pastCeiling" || !strings.Contains(got.Message, "3 MB") {
+		t.Errorf("huge.png: %+v", got)
+	}
+	_, err := readWorkspacePart(ws, "four.log", "")
+	var refused fileRefused
+	if !errors.As(err, &refused) || refused.Kind != "tooBig" || !refused.PastCeiling || !strings.Contains(refused.Message, "3 MB") {
+		t.Errorf("four.log: %v", err)
+	}
+	if got, err := readWorkspacePart(ws, "four.log", "head"); err != nil || !got.PastCeiling {
+		t.Errorf("four.log's head: past the ceiling %v, %v", got.PastCeiling, err)
+	}
+	if got, err := readWorkspacePart(ws, "two.log", "head"); err != nil || got.PastCeiling {
+		t.Errorf("two.log's head: past the ceiling %v, %v", got.PastCeiling, err)
+	}
+	_, err = readWorkspacePart(ws, "huge.png", "")
+	if !errors.As(err, &refused) || refused.Kind != "pastCeiling" {
+		t.Errorf("huge.png: %v", err)
+	}
+}
+
+// A file vibe won't show is for the user to open some other way, on their machine: its path there, not the sandbox's.
+func TestAFileNotShownSaysWhereItIsOnTheHost(t *testing.T) {
+	ws, _ := workspaceWith(t, map[string]string{
+		"logs/big.log": strings.Repeat("line\n", maxViewedFile/5+1),
+		"app.zip":      "PK\x03\x04\x00\x00",
+	})
+	for asked, want := range map[string]string{"logs/big.log": filepath.Join(ws, "logs", "big.log"), "app.zip": filepath.Join(ws, "app.zip")} {
+		_, err := readWorkspacePart(ws, asked, "")
+		var refused fileRefused
+		if !errors.As(err, &refused) || refused.HostPath != want {
+			t.Errorf("%s: %+v, want the path %s", asked, refused, want)
+		}
+	}
+	rec := do(t, viewServer(t, ws), req{path: "/api/workspace-file?path=logs%2Fbig.log", headers: authed(nil)})
+	var bad struct{ HostPath string }
+	if json.Unmarshal(rec.Body.Bytes(), &bad); bad.HostPath != filepath.Join(ws, "logs", "big.log") {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+}

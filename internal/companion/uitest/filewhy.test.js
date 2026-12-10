@@ -155,3 +155,32 @@ test('a turn that ends with nothing plain left asks nothing', async () => {
     assert.equal(checks(p).length, before)
   } finally { p.close() }
 })
+
+test('a text file past the ceiling offers only its first or last 1 MB, and its path, never all of it', async () => {
+  const size = 116936704
+  const p = await whyPage('`huge.log`', {
+    files: { 'huge.log': (part) => part === 'tail' ? { path: 'huge.log', text: 'the end\n', part: 'tail', size, pastCeiling: true }
+      : { status: 413, body: { error: 'huge.log is 111.5 MB, more than the 100 MB vibe ever shows: only its first or last 1 MB', code: 'tooBig', size, pastCeiling: true, hostPath: '/home/me/proj/huge.log' } } },
+    why: { 'huge.log': { kind: 'tooBig', size, pastCeiling: true, message: '111.5 MB, more than the 100 MB vibe ever shows: only its first or last 1 MB' } },
+  })
+  try {
+    await p.click(p.$('convo-log').querySelector('button.file-ref'))
+    assert.deepEqual(viewerButtons(p), ['Show the first 1 MB', 'Show the last 1 MB', 'Copy the path'])
+    await p.click(Array.from(p.$('file-view-body').querySelectorAll('button')).find((b) => /last/.test(b.textContent)))
+    assert.deepEqual(Array.from(p.$('file-view-part').querySelectorAll('button')).map((b) => b.textContent), ['Show the first 1 MB'])
+  } finally { p.close() }
+})
+
+test('Copy the path copies where the file is on the host, when vibe says', async () => {
+  const p = await whyPage('`app.zip`', {
+    files: { 'app.zip': () => ({ status: 415, body: { error: "app.zip doesn't look like a text file", code: 'notText', size: 2048, hostPath: 'C:\\Users\\me\\proj\\app.zip' } }) },
+    why: { 'app.zip': binary },
+  })
+  try {
+    const written = []
+    Object.defineProperty(p.window.navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { written.push(t) } } })
+    await p.click(p.$('convo-log').querySelector('button.file-ref'))
+    await p.click(p.$('file-view-body').querySelector('button'))
+    assert.deepEqual(written, ['C:\\Users\\me\\proj\\app.zip'])
+  } finally { p.close() }
+})

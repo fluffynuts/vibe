@@ -38,12 +38,16 @@ const maxAskedPath = 500
 // the page to tell the cases apart: bad, outside, missing, notFile, tooBig
 // (shown in part, or whole on asking), pastCeiling (not even then), notText.
 // Size and Image say what a file too big is, for the page to offer what it
-// can.
+// can: PastCeiling, that a text file too big is shown only in part. HostPath
+// is where a file of the workspace is on the user's machine, for them to open
+// it some other way.
 type fileRefused struct {
-	Kind    string
-	Message string
-	Size    int64
-	Image   bool
+	Kind        string
+	Message     string
+	Size        int64
+	Image       bool
+	PastCeiling bool
+	HostPath    string
 }
 
 func (f fileRefused) Error() string { return f.Message }
@@ -95,6 +99,8 @@ type workspaceFile struct {
 	// Size is then the whole file's.
 	Part string `json:"part,omitempty"`
 	Size int64  `json:"size,omitempty"`
+	// PastCeiling is that a part's file is past maxEverShown, so can't be asked for whole.
+	PastCeiling bool `json:"pastCeiling,omitempty"`
 	// Colour is the text of a code file as coloured runs, a line at a time, as
 	// the Review tab has them, or why it isn't (too long); nil for Markdown,
 	// which the page draws as Markdown, and for text whose language isn't
@@ -188,8 +194,17 @@ func readWorkspacePart(workspace, asked, part string) (workspaceFile, error) {
 	n, _ := io.ReadFull(f, head)
 	typ, named := imageType(rel)
 	image := named && isImage(head[:n], typ)
+	hostPath := filepath.Join(workspace, rel)
 	tooBig := func(most int64, what string) error {
-		return fileRefused{Kind: "tooBig", Size: size, Image: image,
+		if size > maxEverShown {
+			if image {
+				return fileRefused{Kind: "pastCeiling", Size: size, Image: true, HostPath: hostPath,
+					Message: fmt.Sprintf("%s is %s, more than the %d MB vibe ever shows: open it in your own viewer", asked, sizeText(size), maxEverShown>>20)}
+			}
+			return fileRefused{Kind: "tooBig", Size: size, PastCeiling: true, HostPath: hostPath,
+				Message: fmt.Sprintf("%s is %s, more than the %d MB vibe ever shows: only its first or last %d MB", asked, sizeText(size), maxEverShown>>20, maxViewedFile>>20)}
+		}
+		return fileRefused{Kind: "tooBig", Size: size, Image: image, HostPath: hostPath,
 			Message: fmt.Sprintf("%s is %s, more than the %d MB of %s vibe shows at first", asked, sizeText(size), most>>20, what)}
 	}
 	if image && (part == "head" || part == "tail") {
@@ -199,12 +214,12 @@ func readWorkspacePart(workspace, asked, part string) (workspaceFile, error) {
 	switch {
 	case part == "all":
 		if size > maxEverShown {
-			return workspaceFile{}, fileRefused{Kind: "pastCeiling", Size: size, Image: image,
+			return workspaceFile{}, fileRefused{Kind: "pastCeiling", Size: size, Image: image, HostPath: hostPath,
 				Message: fmt.Sprintf("%s is %s, more than the %d MB vibe ever shows: open it in your own editor", asked, sizeText(size), maxEverShown>>20)}
 		}
 		data, err = readSpan(f, 0, maxEverShown+1)
 		if err == nil && int64(len(data)) > maxEverShown {
-			return workspaceFile{}, fileRefused{Kind: "pastCeiling", Size: int64(len(data)), Image: image,
+			return workspaceFile{}, fileRefused{Kind: "pastCeiling", Size: int64(len(data)), Image: image, HostPath: hostPath,
 				Message: fmt.Sprintf("%s grew past the %d MB vibe ever shows: open it in your own editor", asked, maxEverShown>>20)}
 		}
 	case part == "head":
@@ -245,13 +260,14 @@ func readWorkspacePart(workspace, asked, part string) (workspaceFile, error) {
 	got := workspaceFile{Path: filepath.ToSlash(rel), Part: part}
 	if part != "" {
 		got.Size = size
+		got.PastCeiling = size > maxEverShown
 	}
 	if image {
 		got.Image = "data:" + typ + ";base64," + base64.StdEncoding.EncodeToString(data)
 		return got, nil
 	}
 	if data == nil || !utf8.Valid(data) || strings.ContainsRune(string(data), 0) {
-		return workspaceFile{}, fileRefused{Kind: "notText", Size: size, Message: fmt.Sprintf("%s doesn't look like a text file", asked)}
+		return workspaceFile{}, fileRefused{Kind: "notText", Size: size, HostPath: hostPath, Message: fmt.Sprintf("%s doesn't look like a text file", asked)}
 	}
 	got.Text = string(data)
 	return got, nil
@@ -302,12 +318,13 @@ const maxCheckedPaths = 50
 const sniffed = 8 << 10
 
 // notShown is why a file the page asked about isn't shown whole, for it to say so on the path's button: tooBig (shown in
-// part, or whole on asking), notText, outside.
+// part, or whole on asking: not past the ceiling), pastCeiling (a picture past it), notText, outside.
 type notShown struct {
-	Kind    string `json:"kind"`
-	Message string `json:"message"`
-	Size    int64  `json:"size,omitempty"`
-	Image   bool   `json:"image,omitempty"`
+	Kind        string `json:"kind"`
+	Message     string `json:"message"`
+	Size        int64  `json:"size,omitempty"`
+	Image       bool   `json:"image,omitempty"`
+	PastCeiling bool   `json:"pastCeiling,omitempty"`
 }
 
 // lookAtFiles says which of asked (the first maxCheckedPaths) are files the
@@ -344,6 +361,9 @@ func lookAtFiles(workspace string, asked []string) (files []string, why map[stri
 		typ, named := imageType(rel)
 		image := named && isImage(head[:n], typ)
 		switch {
+		case image && size > maxEverShown:
+			why[path] = notShown{Kind: "pastCeiling", Size: size, Image: true,
+				Message: fmt.Sprintf("a picture of %s, more than the %d MB vibe ever shows", sizeText(size), maxEverShown>>20)}
 		case image && size > maxViewedImage:
 			why[path] = notShown{Kind: "tooBig", Size: size, Image: true,
 				Message: fmt.Sprintf("a picture of %s, more than the %d MB vibe shows at first", sizeText(size), maxViewedImage>>20)}
@@ -351,6 +371,9 @@ func lookAtFiles(workspace string, asked []string) (files []string, why map[stri
 			files = append(files, path)
 		case strings.ContainsRune(string(head[:n]), 0):
 			why[path] = notShown{Kind: "notText", Size: size, Message: fmt.Sprintf("not text, nor a picture vibe shows (%s)", sizeText(size))}
+		case size > maxEverShown:
+			why[path] = notShown{Kind: "tooBig", Size: size, PastCeiling: true,
+				Message: fmt.Sprintf("%s, more than the %d MB vibe ever shows: only its first or last %d MB", sizeText(size), maxEverShown>>20, maxViewedFile>>20)}
 		case size > maxViewedFile:
 			why[path] = notShown{Kind: "tooBig", Size: size,
 				Message: fmt.Sprintf("%s, more than the %d MB of text vibe shows at first", sizeText(size), maxViewedFile>>20)}
@@ -409,6 +432,12 @@ func (s *Server) workspaceFileHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if refused.Image {
 			body["image"] = true
+		}
+		if refused.PastCeiling {
+			body["pastCeiling"] = true
+		}
+		if refused.HostPath != "" {
+			body["hostPath"] = refused.HostPath
 		}
 		writeJSON(w, refusalStatus[refused.Kind], body)
 	default:
