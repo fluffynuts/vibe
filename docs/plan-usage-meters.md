@@ -89,9 +89,21 @@ qdirstat's treemap (every file as a rectangle by size) is a nice-to-have after t
 
 The sandbox's own disk is 20G (seen in two sandboxes), and an agent filled one. Some users want to run vibe on a folder holding
 several projects, which will fill it sooner. Wanted: a way to ask for a larger disk when the sandbox is made (`--setup`, the
-profile, or the rebuild), if sbx allows it. **First find out:** whether `sbx create` takes a disk size (the user to run
-`sbx create --help` on their host), and whether a sandbox's disk can be grown in place or only by a rebuild. This answers
-question 3 below.
+profile, or the rebuild), if sbx allows it.
+
+**What sbx v0.56.0 offers (read 2026-12-10, sbx installed with `vibe --install-sbx` in a sandbox):**
+- `sbx create` has no disk flag (`--cpus` and `--memory` only).
+- The Docker disk (`/var/lib/docker`) has a documented setting, `sandbox.disk.dockerVolume` (default `10g`, minimum 512 MiB):
+  "Applies to sandboxes created after the change; existing volumes are never resized. Set DOCKER_SANDBOXES_DOCKER_SIZE to override
+  one sandbox." So a larger Docker disk means a rebuild.
+- The root disk (`/`, 20G) has no setting. The binary holds `DOCKER_SANDBOXES_ROOT_SIZE`, undocumented, beside
+  `DOCKER_SANDBOXES_DOCKER_SIZE`: by its name, the same for `/`. **Unverified:** a sandbox can't make a sandbox, so it needs a
+  try on the host: `DOCKER_SANDBOXES_ROOT_SIZE=40g vibe -r` (vibe runs `sbx create` with its own environment), then `df -h /` in
+  the sandbox. If it works, it is undocumented: ask the sbx team whether it is meant to be used before vibe relies on it.
+- `sbx df` shows the host's disk use by images, containers, volumes and the kit cache (for phase 2).
+
+**Then:** a disk size in the profile (or `--setup`), passed as those variables to `sbx create`, and said on a rebuild ("this
+sandbox's disk: 40G"). This answers question 3 below.
 
 ## Cost
 
