@@ -293,8 +293,8 @@
     for (const s of ['up', 'down', 'connecting']) link.classList.toggle(s, s === how)
     link.title = text
     link.setAttribute('aria-label', 'Power menu: ' + text)
-    $('link-text').textContent = text
-    $('power-status').textContent = 'Status: ' + (how === 'up' ? 'connected' : how === 'down' ? 'not connected — ' + text : text)
+    setText($('link-text'), text)
+    setText($('power-status'), 'Status: ' + (how === 'up' ? 'connected' : how === 'down' ? 'not connected — ' + text : text))
   }
 
   // setUpPowerMenu makes the power button open its menu, and nothing more: it
@@ -439,8 +439,8 @@
   function showPowerProgress(action, sandbox) {
     const dialog = $('power-progress')
     const ing = { stop: 'Stopping ', restart: 'Restarting ', start: 'Starting vibe for ' }[action]
-    $('power-progress-title').textContent = ing + "'" + sandbox + "'"
-    $('power-log').textContent = ''
+    setText($('power-progress-title'), ing + "'" + sandbox + "'")
+    setText($('power-log'), '')
     // Only this page's own vibe is ended by its own sandbox's stop or restart,
     // so only then does the page gone, or come back under a new boot, say how it ended.
     const own = sandbox === state.sandbox && action !== 'start'
@@ -458,7 +458,7 @@
     const buttons = (close, reload) => { closeButton.hidden = !close; reloadButton.hidden = !reload; closable = close }
     buttons(!refreshes, false)
     closeButton.textContent = 'Close'
-    $('power-end').textContent = refreshes ? 'This page will refresh by itself when vibe has restarted.' : ''
+    setText($('power-end'), refreshes ? 'This page will refresh by itself when vibe has restarted.' : '')
     dialog.oncancel = (ev) => { if (!closable) ev.preventDefault() }
     let next = 0
     let away = 0
@@ -466,7 +466,7 @@
     let asking = false
     let polls = 0
     let reloadTimer = null
-    const end = (text) => { ended = true; $('power-end').textContent = text; if (state.manage) loadManage() }
+    const end = (text) => { ended = true; setText($('power-end'), text); if (state.manage) loadManage() }
     clearInterval(power.timer)
     power.timer = setInterval(async function pollPower() {
       // One question at a time: a slow answer is not asked for again, which would add its text twice.
@@ -476,7 +476,7 @@
       polls += 1
       if (refreshes && !closable && polls >= POWER_SLOW_POLLS) {
         buttons(true, true)
-        $('power-end').textContent = "This is taking longer than expected. If this page doesn't refresh by itself, reload it. The restart carries on."
+        setText($('power-end'), "This is taking longer than expected. If this page doesn't refresh by itself, reload it. The restart carries on.")
       }
       try {
         const res = await api('/api/power/log?sandbox=' + encodeURIComponent(sandbox) + '&from=' + next)
@@ -872,11 +872,11 @@
     $('offline').hidden = !shown
     showTypingGoesToPrompt()
     // What it says depends on whether the user stopped vibe from here, which may be known only after it went.
-    $('offline-dismiss').textContent = offline.stoppedHere ? 'Close this tab' : 'Dismiss until it reconnects'
+    setText($('offline-dismiss'), offline.stoppedHere ? 'Close this tab' : 'Dismiss until it reconnects')
     if (offline.down) {
-      $('offline-text').textContent = offline.stoppedHere
+      setText($('offline-text'), offline.stoppedHere
         ? 'You stopped vibe from this page. You can close this tab; run vibe again to come back.'
-        : offlineText()
+        : offlineText())
     }
     for (const sel of BEHIND_GLASS) {
       const node = document.querySelector(sel)
@@ -1040,7 +1040,7 @@
     const said = JSON.stringify([folder, git, pr])
     if (said === whereShown) return
     whereShown = said
-    $('folder').textContent = folder
+    setText($('folder'), folder)
     $('folder-part').hidden = !folder
     // Only a pull request's address on GitHub is linked: it is what gh said, and becomes a link.
     const linked = !!git && !!pr && /^https:\/\/github\.com\/[\w-]+\/[\w.-]+\/pull\/\d+$/.test(pr.url || '')
@@ -1056,7 +1056,7 @@
       if (status) dot.setAttribute('aria-label', said)
       else dot.removeAttribute('aria-label')
       $('pr').href = pr.url
-      $('pr').textContent = 'PR #' + pr.number
+      setText($('pr'), 'PR #' + pr.number)
       $('pr').title = 'Pull request #' + pr.number + (pr.draft ? ' (draft)' : '') + ', open for this branch' + (said ? '. ' + said : '') + '. Open it on GitHub.'
     }
     const box = $('git')
@@ -1097,7 +1097,7 @@
       // A try to wake the sandbox found sbx signed out (the page coming back into view asks for one): the card and the banner
       // find out, as for a failed turn, and not more often than that.
       if (res.body.sbxSignedOut && state.signin && Date.now() - signInShown.lastCheck > SIGNIN_RECHECK_MS) loadSignIn()
-      $('sandbox').textContent = state.sandbox || 'all profiles and sandboxes'
+      setText($('sandbox'), state.sandbox || 'all profiles and sandboxes')
       renderWhere(res.body.folder || '', res.body.git || null, res.body.branchPullRequest || null)
       setRepoWeb(res.body.git)
       setReviewThreads(res.body.reviewThreads, !!res.body.reviewClosed)
@@ -1217,8 +1217,8 @@
       if (dialog.open) dialog.close()
       return
     }
-    $('git-author-shown').textContent = g.shown || ''
-    $('git-author-push').textContent = g.push || ''
+    setText($('git-author-shown'), g.shown || '')
+    setText($('git-author-push'), g.push || '')
     if (!dialog.open) dialog.showModal()
   }
 
@@ -1240,12 +1240,12 @@
         toast(res.body.error || 'That is no longer being asked.', true)
         await loadState()
       } else {
-        $('git-author-problem').textContent = (res.body && res.body.error) || 'That could not be done.'
+        setText($('git-author-problem'), (res.body && res.body.error) || 'That could not be done.')
         $('git-author-problem').hidden = false
       }
     } catch (e) {
       reached(false)
-      $('git-author-problem').textContent = 'Could not reach vibe.'
+      setText($('git-author-problem'), 'Could not reach vibe.')
       $('git-author-problem').hidden = false
     } finally {
       gitAuthor.sending = false
@@ -1410,8 +1410,13 @@
 
   // setText gives node the text, but only when it isn't already so: setting textContent replaces the text node even with the
   // same words, and a poll does that every couple of seconds, which clears the selection of anyone copying the text.
+  // Only the very text it would make is left alone: an element holding other nodes (a line of the log, an icon) is
+  // written, as textContent would, even when their words are the same.
   function setText(node, text) {
-    if (node.textContent !== String(text)) node.textContent = text
+    const want = text == null ? '' : String(text)
+    const kids = node.childNodes
+    const same = want === '' ? kids.length === 0 : kids.length === 1 && kids[0].nodeType === Node.TEXT_NODE && kids[0].data === want
+    if (!same) node.textContent = want
   }
 
   // drawnKeys is what each node drawnAs holds the drawing of.
@@ -1746,14 +1751,14 @@
 
   function confirmThen(opts) {
     const dialog = $('confirm')
-    $('confirm-title').textContent = opts.title
-    $('confirm-text').textContent = opts.text
+    setText($('confirm-title'), opts.title)
+    setText($('confirm-text'), opts.text)
     const list = opts.list || []
     $('confirm-list').hidden = !list.length
     $('confirm-list').replaceChildren(...list.map((line) => el('li', { text: line })))
-    $('confirm-command-note').textContent = opts.commandNote == null ? 'This runs, on your machine:' : opts.commandNote
+    setText($('confirm-command-note'), opts.commandNote == null ? 'This runs, on your machine:' : opts.commandNote)
     $('confirm-command-note').hidden = opts.commandNote === ''
-    $('confirm-command').textContent = opts.command
+    setText($('confirm-command'), opts.command)
     $('confirm-command').hidden = !opts.command
     // safe: what it confirms is destructive, so Cancel is the obvious
     // choice: on the right, focused, and the one that looks like the action.
@@ -1918,7 +1923,7 @@
   // thread waits on you, so it is seen without the pane being open.
   function drawCommentsPane() {
     const rv = reviewView.review
-    $('review-comments-count').textContent = String(rv ? rv.threads.length : 0)
+    setText($('review-comments-count'), String(rv ? rv.threads.length : 0))
     const waiting = rv ? rv.threads.filter(awaitingYou).length : 0
     const opener = $('review-comments-open')
     opener.classList.toggle('awaiting', waiting > 0)
@@ -2573,9 +2578,9 @@
     const at = cards.findIndex((c) => c.dataset.path === reviewView.current)
     const filtering = !!reviewView.filter.trim()
     const viewed = (reviewView.files || []).filter((f) => viewedState(f) === 'viewed').length
-    $('review-tree-count').textContent = !total ? ''
+    setText($('review-tree-count'), !total ? ''
       : (at >= 0 ? (at + 1) + '/' : '') + (filtering ? cards.length + ' of ' + total : total) + (total === 1 ? ' file' : ' files') +
-        (viewed ? ' · ' + viewed + '/' + total + ' viewed' : '')
+        (viewed ? ' · ' + viewed + '/' + total + ' viewed' : ''))
     const path = reviewView.current
     if (!path) return
     const rows = Array.from(tree.querySelectorAll('[data-path]'))
@@ -2768,7 +2773,7 @@
     reviewView.at = Math.min(reviewView.at, Math.max(0, shown - 1))
     // How many are left to deal with, not where the page is among them: that followed the scroll, so it was often a guess, and
     // "3/4" read as how many were unresolved (the user's call). The arrows still step on from where the page is.
-    $('review-count').textContent = !all ? 'no comments yet' : !open ? 'no unresolved comments' : open + ' unresolved' + (hiddenNote ? ' (' + hiddenNote + ')' : '')
+    setText($('review-count'), !all ? 'no comments yet' : !open ? 'no unresolved comments' : open + ' unresolved' + (hiddenNote ? ' (' + hiddenNote + ')' : ''))
     $('review-order').title = (all ? open + ' unresolved of ' + plural(all, 'comment') + '. ' : '') +
       (reviewView.order === 'reading' ? "The arrows go in the agent's reading order" : 'The arrows go in path order, as the tree') + ': click to change.'
     $('review-prev-comment').disabled = !shown
@@ -2921,7 +2926,7 @@
   // agent with the next message: the clipboard page can't be seen here.
   function showPastes(n) {
     $('review-pastes').hidden = !n
-    $('review-pastes').textContent = plural(n, 'paste') + ' to send'
+    setText($('review-pastes'), plural(n, 'paste') + ' to send')
   }
 
   // reviewPaste sends what's pasted on the Review tab that isn't text (an
@@ -2995,7 +3000,7 @@
   }
 
   function showReviewLayout() {
-    $('review-layout').textContent = reviewView.layout === 'split' ? 'One column' : 'Side by side'
+    setText($('review-layout'), reviewView.layout === 'split' ? 'One column' : 'Side by side')
     $('review-layout').title = reviewView.layout === 'split' ? 'Show each file as one column, old and new lines in turn' : 'Show the old and new lines side by side'
   }
   const R = window.vibeReview
@@ -3150,7 +3155,7 @@
   function drawStart(rv) {
     $('review-closed').hidden = !rv.closed
     // A reason that is already the whole sentence (a branch switch's) is shown as it is.
-    $('review-closed').textContent = !rv.closed ? '' : rv.closed.startsWith('The last review was closed') ? rv.closed : 'The last review was closed. ' + rv.closed
+    setText($('review-closed'), !rv.closed ? '' : rv.closed.startsWith('The last review was closed') ? rv.closed : 'The last review was closed. ' + rv.closed)
     // A dropped review left nothing behind to reopen.
     const reopenable = !!rv.closed && (rv.threads.length > 0 || (!!rv.started && !String(rv.started).startsWith('0001-')))
     $('review-reopen').hidden = !reopenable
@@ -3230,7 +3235,7 @@
   // start afresh; "" hides it.
   function showBroken(why) {
     $('review-broken').hidden = !why
-    $('review-broken-why').textContent = why
+    setText($('review-broken-why'), why)
     if (why) $('review-wait').hidden = true
   }
 
@@ -3269,8 +3274,8 @@
     $('review-actions').hidden = true
     $('review-comments-open').hidden = true
     $('review-state').hidden = true
-    $('review-title').textContent = 'Review'
-    $('review-note').textContent = ''
+    setText($('review-title'), 'Review')
+    setText($('review-note'), '')
     $('review-note').title = ''
     $('review-wait').hidden = false
   }
@@ -3463,7 +3468,7 @@
     const stillWriting = rv.state === 'in progress'
     const answering = convo.running
     $('review-submit').disabled = !unsent || !state.conversation || stillWriting || answering
-    $('review-submit').textContent = unsent ? 'Submit ' + unsent + ' to agent' : 'Submit to agent'
+    setText($('review-submit'), unsent ? 'Submit ' + unsent + ' to agent' : 'Submit to agent')
     $('review-submit').title = !state.conversation ? "This sandbox's agent can't be talked to from the page"
       : stillWriting ? 'The agent is still writing this review: submit your comments once it has finished'
       : answering && unsent ? 'The agent is answering: your ' + plural(unsent, 'comment') + (unsent === 1 ? ' is' : ' are') + ' kept, to submit once it has finished'
@@ -3491,22 +3496,22 @@
     $('review-wait').hidden = reviewView.files !== null || !on
     if (!on) drawStart(rv)
     // What it is of comes straight after "Review", the agent's note after it: a long note can't push the first out of sight.
-    $('review-title').textContent = on ? 'Review of ' + reviewWhat(rv) + (rv.note ? ':' : '') : 'Review'
-    $('review-note').textContent = on ? rv.note || '' : ''
+    setText($('review-title'), on ? 'Review of ' + reviewWhat(rv) + (rv.note ? ':' : '') : 'Review')
+    setText($('review-note'), on ? rv.note || '' : '')
     $('review-note').title = on ? rv.note || '' : ''
     $('review-state').hidden = !on || !rv.state
     // In progress and left alone by the agent for a while, with no turn running: said as it is, without claiming it stopped, which
     // vibe can't know (it may be writing from a terminal session).
-    $('review-state').textContent = rv.state === 'in progress'
+    setText($('review-state'), rv.state === 'in progress'
       ? (on && reviewView.quietMinutes
         ? 'no word from the agent for ' + reviewView.quietMinutes + ' minutes: it may have stopped, or be working where vibe can\'t see'
         : 'the agent is still reviewing: wait for it to finish')
-      : rv.state || ''
+      : rv.state || '')
     $('review-state').classList.toggle('reviewing', on && rv.state === 'in progress')
     if (on) announceReview(rv)
     drawSubmit(rv)
     $('review-error').hidden = !reviewView.diffError
-    $('review-error').textContent = reviewView.diffError
+    setText($('review-error'), reviewView.diffError)
     const problems = on ? rv.problems || [] : []
     $('review-problems').hidden = !problems.length
     $('review-problems').replaceChildren(...problems.map((p) => el('li', { text: "The agent's request failed: " + p })))
@@ -4199,8 +4204,8 @@
     const box = $('usage')
     box.classList.remove('stale', 'off')
     if (b.state !== 'ok') {
-      $('usage-cpu-label').textContent = 'CPU'
-      $('usage-mem-label').textContent = 'MEM'
+      setText($('usage-cpu-label'), 'CPU')
+      setText($('usage-mem-label'), 'MEM')
       meter('cpu', null, '')
       meter('mem', null, '')
       if (b.state === 'stopped') { box.classList.add('off'); box.title = 'The sandbox is stopped: there is nothing to measure.' }
@@ -4210,8 +4215,8 @@
     }
     const cores = b.coresSetting || b.cores
     const coresText = cores + (cores === 1 ? ' core' : ' cores')
-    $('usage-cpu-label').textContent = 'CPU (' + coresText + ')'
-    $('usage-mem-label').textContent = 'MEM (' + (b.memSetting || gib(b.memTotal) + ' GiB') + ')'
+    setText($('usage-cpu-label'), 'CPU (' + coresText + ')')
+    setText($('usage-mem-label'), 'MEM (' + (b.memSetting || gib(b.memTotal) + ' GiB') + ')')
     const memPct = b.memTotal ? (b.memUsed / b.memTotal) * 100 : null
     const cpuPct = b.cpu === null || b.cpu === undefined ? null : b.cpu
     meter('cpu', cpuPct, 'of the CPU in use')
@@ -4329,7 +4334,7 @@
   function renderSignInNotice(parts) {
     const text = signInNoticeText(parts)
     $('convo-signin').hidden = !text
-    $('convo-signin-text').textContent = text
+    setText($('convo-signin-text'), text)
   }
 
   // signInNoticeText is what the Conversation tab says of the sign-ins, '' when nothing is known to be wrong.
@@ -4734,7 +4739,7 @@
     select.value = t.current
     themeChoice.shown = t.current
     // Not said while vibe is still asking the sandbox: it may well be running.
-    $('settings-theme-note').textContent = t.live || t.checking ? '' : "This sandbox isn't running: a choice is kept for the next time it is built."
+    setText($('settings-theme-note'), t.live || t.checking ? '' : "This sandbox isn't running: a choice is kept for the next time it is built.")
   }
 
   // --- the agent's permission mode (docs/plan-agent-permission-mode.md) ---------------------------------------------------------------
@@ -4776,7 +4781,7 @@
     if (m.mode && m.from && !/user-preferences\.yaml$/.test(m.from)) lines.push('Set in ' + m.from + '.')
     if (m.inForce) lines.push('In force: ' + permissionModeName(m.inForce) + '.')
     if (permissionView.saidNext) lines.push('Applies from your next prompt.')
-    $('admin-permission-note').textContent = lines.join(' ')
+    setText($('admin-permission-note'), lines.join(' '))
     const differs = !!m.inForce && !!m.asked && m.inForce !== m.asked
     const warning = $('admin-permission-warning')
     warning.hidden = !differs
@@ -4798,7 +4803,7 @@
       const res = await api('/api/permission-mode')
       reached(true)
       if (!res.ok) {
-        $('admin-permission-note').textContent = res.body.error || "vibe couldn't say what the permission mode is."
+        setText($('admin-permission-note'), res.body.error || "vibe couldn't say what the permission mode is.")
         cardFailed('permission')
         return
       }
@@ -4824,7 +4829,7 @@
       reached(true)
       if (!res.ok) {
         select.value = permissionView.shown
-        $('admin-permission-note').textContent = res.body.error || "vibe couldn't keep the permission mode."
+        setText($('admin-permission-note'), res.body.error || "vibe couldn't keep the permission mode.")
         return
       }
       permissionView.shown = mode
@@ -4847,7 +4852,7 @@
       const res = await api('/api/theme')
       reached(true)
       if (res.ok) drawTheme(res.body)
-      else $('settings-theme-note').textContent = res.body.error || "vibe couldn't say what the theme is."
+      else setText($('settings-theme-note'), res.body.error || "vibe couldn't say what the theme is.")
     } catch (e) {
       reached(false)
     }
@@ -4862,14 +4867,14 @@
       reached(true)
       if (!res.ok) {
         select.value = themeChoice.shown
-        $('settings-theme-note').textContent = res.body.error || "vibe couldn't change the theme."
+        setText($('settings-theme-note'), res.body.error || "vibe couldn't change the theme.")
         return
       }
       themeChoice.shown = choice
       applyTheme(res.body.color || '')
-      $('settings-theme-note').textContent = res.body.live
+      setText($('settings-theme-note'), res.body.live
         ? 'Changed. A Claude terminal that is already open keeps its colours until it is restarted.'
-        : "This sandbox isn't running: the choice is kept for the next time it is built."
+        : "This sandbox isn't running: the choice is kept for the next time it is built.")
     } catch (e) {
       select.value = themeChoice.shown
       reached(false)
@@ -5035,12 +5040,12 @@
     const stale = !running && !(b.actionable > 0) ? b.stale || 0 : 0
     $('admin-sync-stale').hidden = stale === 0
     $('admin-sync-stale-ask').hidden = !state.conversation
-    if (stale) $('admin-sync-stale-text').textContent = staleText(stale, b.staleProjects || [])
+    if (stale) setText($('admin-sync-stale-text'), staleText(stale, b.staleProjects || []))
     packagesWant.sync = (b.actionable || 0) > 0
     showPackagesCard()
     const problems = b.problems || []
     $('admin-sync-problems').hidden = problems.length === 0
-    $('admin-sync-problems').textContent = problems.length ? "Couldn't read: " + problems.join('; ') : ''
+    setText($('admin-sync-problems'), problems.length ? "Couldn't read: " + problems.join('; ') : '')
 
     const status = $('admin-sync-status')
     const last = b.last
@@ -5295,16 +5300,16 @@
   function renderNugetConfig(config, problemText) {
     const box = $('admin-nugetconfig')
     box.hidden = !config && !problemText
-    if (!config) { $('admin-nugetconfig-note').textContent = problemText || ''; return }
+    if (!config) { setText($('admin-nugetconfig-note'), problemText || ''); return }
     const key = JSON.stringify(config)
     if (key === packagesView.config) return
     packagesView.config = key
-    $('admin-nugetconfig-note').textContent = config.problem ? config.problem
+    setText($('admin-nugetconfig-note'), config.problem ? config.problem
       : config.approved ? 'Approved: vibe uses it, as it reads now, for fetches. Any change asks again.'
-      : "Not approved, so vibe ignores it for fetches. It can name feeds (and change more than that): read it before you approve it."
+      : "Not approved, so vibe ignores it for fetches. It can name feeds (and change more than that): read it before you approve it.")
     $('admin-nugetconfig-sources').replaceChildren(...(config.sources || []).map((s) => el('li', {}, el('code', { text: s.name }), ' ', s.url)))
     $('admin-nugetconfig-warnings').replaceChildren(...(config.redefines || []).map((w) => el('li', { text: 'Warning: ' + w })))
-    $('admin-nugetconfig-text').textContent = config.text || ''
+    setText($('admin-nugetconfig-text'), config.text || '')
     const approve = $('admin-nugetconfig-approve')
     approve.hidden = config.approved || !config.hash
     approve.dataset.hash = config.hash || ''
@@ -5322,7 +5327,7 @@
       if (!res.ok) toast((res.body && res.body.error) || 'That failed.', true)
       else {
         renderPackages(res.body)
-        $('admin-packages-decision').textContent = line
+        setText($('admin-packages-decision'), line)
         $('admin-packages-decision').hidden = false
       }
       loadState()
@@ -6749,7 +6754,7 @@
     manageView.inv = inv
     $('manage-wait').hidden = true
     $('manage-error').hidden = !inv.error
-    $('manage-error').textContent = inv.error || ''
+    setText($('manage-error'), inv.error || '')
     // Drawn afresh only when what's there changes, so ticking isn't undone
     // by the next poll.
     const key = JSON.stringify(inv) + busy
@@ -6893,7 +6898,7 @@
     const list = $('manage-list')
     if (!inv) return
     const view = M.filtered(inv, manageView.filter, manageView.state)
-    $('manage-shown').textContent = manageView.filter.trim() || manageView.state !== 'all' ? 'showing ' + view.shown + ' of ' + view.total + ' sandboxes' : ''
+    setText($('manage-shown'), manageView.filter.trim() || manageView.state !== 'all' ? 'showing ' + view.shown + ' of ' + view.total + ' sandboxes' : '')
     const groups = view.profiles.map((p) => {
       const head = el('div', { class: 'mgr-row mgr-head' },
         tickBox(p, el('span', {}, el('strong', {}, ...marked(p.name)),
@@ -7184,7 +7189,7 @@
       const res = await api('/api/admin/instructions')
       reached(true)
       if (!res.ok) {
-        $('admin-instructions-note').textContent = (res.body && res.body.error) || "The agent's instructions can't be edited here."
+        setText($('admin-instructions-note'), (res.body && res.body.error) || "The agent's instructions can't be edited here.")
         cardLoaded('instructions')
         return
       }
@@ -7319,10 +7324,10 @@
   // loaded: merge (the default, when it can), overwrite, or reload.
   function askChanged(ed, r) {
     const dialog = $('changed')
-    $('changed-path').textContent = ed.file.path
+    setText($('changed-path'), ed.file.path)
     const merge = dialog.querySelector('input[value="merge"]')
     merge.disabled = !r.canMerge
-    $('changed-why').textContent = r.canMerge ? '' : '(not possible: ' + (r.why || 'the changes overlap') + ')'
+    setText($('changed-why'), r.canMerge ? '' : '(not possible: ' + (r.why || 'the changes overlap') + ')')
     dialog.querySelector('input[value="' + (r.canMerge ? 'merge' : 'overwrite') + '"]').checked = true
     dialog.returnValue = ''
     dialog.onclose = () => {
@@ -8513,7 +8518,7 @@
     const stuck = !!stopState && Date.now() - convo.stoppingSince > FORCE_STOP_AFTER_MS
     $('convo-stop').hidden = !running
     $('convo-stop').disabled = !!stopState && !stuck
-    $('convo-stop').textContent = stuck ? 'Force stop' : 'Stop (Escape)'
+    setText($('convo-stop'), stuck ? 'Force stop' : 'Stop (Escape)')
     $('convo-stop').title = stuck ? 'The agent has not stopped: end it, and everything it started, at once' : 'Escape, in the prompt box'
     $('convo-new').disabled = running
     // While it answers, the typing bubble says so; the rest is in the status balloon.
@@ -8934,13 +8939,13 @@
     $('convo-gate-progress').hidden = !gate.fetching
     fillProgress($('convo-gate-progress'), got)
     const ide = packagesWord(toFetch) + " the agent will build with aren't in your package cache. Your IDE can't see them, and the agent will download its own copies."
-    $('convo-gate-text').textContent = [
+    setText($('convo-gate-text'), [
       gate.fetching
         ? 'Fetching' + (got && got.total > 0 ? ': ' + got.done + ' of ' + got.total + ' packages are in your cache' : ' the packages') + '. Your prompt goes when they are.'
         : gate.failed ? "Fetching didn't finish: " + gate.failed
         : toFetch > 0 ? ide + ' Fetch them first?' : '',
       asking,
-    ].filter(Boolean).join(' ')
+    ].filter(Boolean).join(' '))
     $('convo-gate-fetch').hidden = gate.fetching || toFetch === 0
     if (!dialog.open) dialog.showModal()
     raiseToast()
@@ -9107,7 +9112,7 @@
 
   function showFindCount(query) {
     const n = find.ranges.length
-    $('convo-find-count').textContent = !query ? '' : n === 0 ? 'No matches' : (find.current + 1) + ' of ' + n
+    setText($('convo-find-count'), !query ? '' : n === 0 ? 'No matches' : (find.current + 1) + ' of ' + n)
     $('convo-find-input').classList.toggle('nomatch', !!query && n === 0)
   }
 
@@ -9266,7 +9271,7 @@
   function showReviewFindCount() {
     const query = $('review-find-input').value
     const n = reviewFind.matches.length
-    $('review-find-count').textContent = !query ? '' : n === 0 ? 'No matches' : (reviewFind.current + 1) + ' of ' + n
+    setText($('review-find-count'), !query ? '' : n === 0 ? 'No matches' : (reviewFind.current + 1) + ' of ' + n)
     $('review-find-input').classList.toggle('nomatch', !!query && n === 0)
   }
 
@@ -10273,7 +10278,7 @@
     ran.textContent = locked ? 'Loading models…' : odd ? 'ran ' + choice.running : ''
     ran.title = ran.textContent
     $('choice-spinner').hidden = !waiting
-    $('choice-busy').textContent = !waiting ? '' : locked ? 'Loading the models and efforts…' : 'Checking for new models…'
+    setText($('choice-busy'), !waiting ? '' : locked ? 'Loading the models and efforts…' : 'Checking for new models…')
     $('convo-choice').classList.toggle('loading', locked)
     $('convo-choice').setAttribute('aria-busy', String(locked))
     $('choice-model').disabled = $('choice-effort').disabled = locked || choice.saving
@@ -10290,8 +10295,8 @@
     info.classList.toggle('news', choice.unseen && (choice.pending || !!stale || odd || problem || gone || choice.slow))
     info.setAttribute('aria-expanded', String(choice.bubble))
     $('choice-bubble').hidden = !choice.bubble
-    $('choice-bubble-text').textContent = said.text
-    $('choice-bubble-stale').textContent = stale
+    setText($('choice-bubble-text'), said.text)
+    setText($('choice-bubble-stale'), stale)
     $('choice-bubble-stale').hidden = !stale
     $('choice-bubble-retry').hidden = !problem && !stale
     // Only what can be told to stop is: not that the agent ran another model.
@@ -10309,7 +10314,7 @@
   // to be answered: the drop-downs go back to what vibe has behind it.
   async function choiceFailed(text) {
     drawChoice()
-    $('choice-error-text').textContent = text
+    setText($('choice-error-text'), text)
     await dialogAnswer($('choice-error'))
   }
 
@@ -10524,9 +10529,9 @@
   // plain names, or which full name, and gives it; null for none.
   async function pickOtherModel() {
     const others = (choice.options && choice.options.otherModels) || []
-    $('choice-other-intro').textContent = others.length
+    setText($('choice-other-intro'), others.length
       ? 'The agent also lists these, besides the ones in the drop-down.'
-      : "The agent lists no others, but it takes a model's full name."
+      : "The agent lists no others, but it takes a model's full name.")
     $('choice-other-list').replaceChildren(...others.map((m) => el('label', {},
       el('input', { type: 'radio', name: 'choice-other', value: m }), ' ', modelLabel(m, false) + (choice.options && m === choice.options.defaultAlias ? ' (default)' : ''))))
     $('choice-other-name').value = ''
@@ -10540,7 +10545,7 @@
     if (model === choice.model) { drawChoice(); return }
     // Only a conversation under way has anything to re-read.
     if (choice.session) {
-      $('choice-warn-title').textContent = 'Change the model to ' + (model ? modelName(model) || titleCase(model) : 'the default') + '?'
+      setText($('choice-warn-title'), 'Change the model to ' + (model ? modelName(model) || titleCase(model) : 'the default') + '?')
       if ((await dialogAnswer($('choice-warn'))) !== 'go') { drawChoice(); return }
     }
     await saveChoice(model, choice.effort)
@@ -10641,7 +10646,7 @@
     fresh.nameTyped = false
     $('fresh-from-here').checked = true
     $('fresh-update').checked = false
-    $('fresh-run').textContent = 'Start a new conversation'
+    setText($('fresh-run'), 'Start a new conversation')
     showIf('fresh-error', false)
     drawFresh()
     $('fresh').showModal()
@@ -10711,7 +10716,7 @@
   }
 
   function freshError(text) {
-    $('fresh-error').textContent = text
+    setText($('fresh-error'), text)
     showIf('fresh-error', true)
   }
 
@@ -10744,9 +10749,9 @@
         ...(checking ? [el('span', { class: 'spinner', 'aria-hidden': 'true' })] : []),
         (c.unavailable || '') + (checking ? ' Checking again…' : ''))
       showIf('fresh-clipboard-why', !!c.unavailable)
-      $('fresh-clipboard-count').textContent = c.counting ? '(counting…)' : !c.unavailable && c.sent ? '(' + plural(c.sent, 'item') + ' sent)' : ''
+      setText($('fresh-clipboard-count'), c.counting ? '(counting…)' : !c.unavailable && c.sent ? '(' + plural(c.sent, 'item') + ' sent)' : '')
       showIf('fresh-unsent-row', !c.unavailable && (c.counting || c.unsent > 0) && $('fresh-clipboard').checked)
-      $('fresh-unsent-count').textContent = c.counting ? '(counting…)' : '(' + c.unsent + ' waiting to go with your next message)'
+      setText($('fresh-unsent-count'), c.counting ? '(counting…)' : '(' + c.unsent + ' waiting to go with your next message)')
     }
     showIf('fresh-review-row', !!(o && o.review))
     const b = o && o.branch
@@ -10754,23 +10759,23 @@
     if (!b) return
     $('fresh-branch').disabled = !!b.unavailable || !!b.checking
     if (b.unavailable || b.checking) $('fresh-branch').checked = false
-    $('fresh-branch-why').textContent = b.checking ? 'Checking the repository in the sandbox…' : b.unavailable || ''
+    setText($('fresh-branch-why'), b.checking ? 'Checking the repository in the sandbox…' : b.unavailable || '')
     showIf('fresh-branch-why', !!b.unavailable || !!b.checking)
     if (b.checking) { showIf('fresh-branch-details', false); return }
     showIf('fresh-branch-details', $('fresh-branch').checked)
-    $('fresh-from-here-name').textContent = b.current ? '(' + b.current + ')' : '(the detached HEAD)'
+    setText($('fresh-from-here-name'), b.current ? '(' + b.current + ')' : '(the detached HEAD)')
     const def = freshDefault()
     showIf('fresh-from-default-row', !!def)
     // A default branch set for the repository, origin not saying, is
     // branched from as it is here.
-    $('fresh-default-name').textContent = b.defaultSet ? def + ' (local)' : 'origin/' + def
+    setText($('fresh-default-name'), b.defaultSet ? def + ' (local)' : 'origin/' + def)
     $('fresh-from-default').disabled = !!b.dirty || !!b.defaultEmpty
     if ($('fresh-from-default').disabled) $('fresh-from-here').checked = true
-    $('fresh-from-default-why').textContent = b.dirty
+    setText($('fresh-from-default-why'), b.dirty
       ? 'The current branch has uncommitted changes.'
       : b.defaultEmpty
         ? def + ' has no commits yet.'
-        : 'Switching to its files changes them under anything else using this folder: your editor, or an agent in the terminal.'
+        : 'Switching to its files changes them under anything else using this folder: your editor, or an agent in the terminal.')
     const noDefault = !b.default && b.noDefault ? b.noDefault : ''
     showIf('fresh-no-default', !!noDefault)
     if (noDefault && fresh.setterWhy !== noDefault) $('fresh-no-default').replaceChildren(defaultBranchSetter(noDefault, refreshFresh))
@@ -10801,11 +10806,11 @@
     } else if (def && f && f.local) {
       behind = f.behind
     }
-    $('fresh-fetch').textContent = text
+    setText($('fresh-fetch'), text)
     $('fresh-fetch').className = 'note' + (warn ? ' warn-text' : ' muted')
     showIf('fresh-fetch', !!text)
     showIf('fresh-update-row', behind > 0)
-    $('fresh-update-text').textContent = behind > 0 ? 'Local ' + def + ' is ' + plural(behind, 'commit') + ' behind origin: update it too?' : ''
+    setText($('fresh-update-text'), behind > 0 ? 'Local ' + def + ' is ' + plural(behind, 'commit') + ' behind origin: update it too?' : '')
   }
 
   function fetchOrigin() {
@@ -10854,7 +10859,7 @@
     showIf('fresh-error', false)
     fresh.starting = true
     $('fresh-run').disabled = true
-    $('fresh-run').textContent = 'Starting…'
+    setText($('fresh-run'), 'Starting…')
     let res
     try {
       res = await post('/api/conversation/new', body, { timeout: FRESH_START_MS })
@@ -10864,7 +10869,7 @@
       res = { ok: false, body: { error: 'Could not reach vibe.' } }
     }
     fresh.starting = false
-    $('fresh-run').textContent = 'Start a new conversation'
+    setText($('fresh-run'), 'Start a new conversation')
     $('fresh-run').disabled = false
     if (!res.ok) {
       freshError(res.body.error || 'That failed.')
