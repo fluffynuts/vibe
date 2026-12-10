@@ -22,6 +22,10 @@ import (
 // maxViewedFile is the most of a file the page is given to show.
 const maxViewedFile = 1 << 20
 
+// maxViewedImage is the most of an image the page is given: a picture is easily past what text is held to (a screenshot
+// of a large screen is several MB), and is sent as base64, a third larger again.
+const maxViewedImage = 10 << 20
+
 // maxAskedPath is the longest path taken: a real one is far shorter.
 const maxAskedPath = 500
 
@@ -135,15 +139,24 @@ func readWorkspaceFile(workspace, asked string) (workspaceFile, error) {
 		return workspaceFile{}, err
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxViewedFile+1))
+	typ, named := imageType(rel)
+	most := maxViewedFile
+	if named {
+		most = maxViewedImage
+	}
+	data, err := io.ReadAll(io.LimitReader(f, int64(most)+1))
 	if err != nil {
 		return workspaceFile{}, fmt.Errorf("reading %s: %w", asked, err)
 	}
+	image := named && isImage(data, typ)
+	if image && len(data) > maxViewedImage {
+		return workspaceFile{}, fileRefused{"tooBig", fmt.Sprintf("%s is bigger than the %d MB of a picture vibe shows", asked, maxViewedImage>>20)}
+	}
+	if image {
+		return workspaceFile{Path: filepath.ToSlash(rel), Image: "data:" + typ + ";base64," + base64.StdEncoding.EncodeToString(data)}, nil
+	}
 	if len(data) > maxViewedFile {
 		return workspaceFile{}, fileRefused{"tooBig", fmt.Sprintf("%s is bigger than the %d MB vibe shows", asked, maxViewedFile>>20)}
-	}
-	if typ, ok := imageType(rel); ok && isImage(data, typ) {
-		return workspaceFile{Path: filepath.ToSlash(rel), Image: "data:" + typ + ";base64," + base64.StdEncoding.EncodeToString(data)}, nil
 	}
 	if !utf8.Valid(data) || strings.ContainsRune(string(data), 0) {
 		return workspaceFile{}, fileRefused{"notText", fmt.Sprintf("%s doesn't look like a text file", asked)}
@@ -178,8 +191,12 @@ func viewableFiles(workspace string, asked []string) []string {
 		info, statErr := f.Stat()
 		f.Close()
 		typ, named := imageType(rel)
-		shown := (named && isImage(head[:n], typ)) || !strings.ContainsRune(string(head[:n]), 0)
-		if statErr == nil && info.Size() <= maxViewedFile && shown {
+		image := named && isImage(head[:n], typ)
+		most := int64(maxViewedFile)
+		if image {
+			most = maxViewedImage
+		}
+		if statErr == nil && info.Size() <= most && (image || !strings.ContainsRune(string(head[:n]), 0)) {
 			out = append(out, path)
 		}
 	}

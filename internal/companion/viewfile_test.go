@@ -510,10 +510,11 @@ func TestAnImageIsGivenAsItsBytesOfTheTypeItsNameSays(t *testing.T) {
 // (the conversation names it, and the user can't tell it isn't an image), anything else is refused as not text.
 func TestAFileWithAnImagesNameThatIsNotThatImageIsShownAsTextOrRefused(t *testing.T) {
 	ws, _ := workspaceWith(t, map[string]string{
-		"text.png":    "just words",
-		"gif.png":     imageBytes["d.gif"],
-		"big.png":     imageBytes["a.png"] + strings.Repeat("\x00", maxViewedFile),
-		"picture.svg": "<svg xmlns='http://www.w3.org/2000/svg'/>",
+		"text.png":     "just words",
+		"gif.png":      imageBytes["d.gif"],
+		"big.png":      imageBytes["a.png"] + strings.Repeat("\x00", maxViewedImage),
+		"big-text.png": strings.Repeat("a", maxViewedFile+1),
+		"picture.svg":  "<svg xmlns='http://www.w3.org/2000/svg'/>",
 	})
 	if got, err := readWorkspaceFile(ws, "text.png"); err != nil || got.Image != "" || got.Text != "just words" {
 		t.Errorf("text.png: got %+v, %v; want its text", got, err)
@@ -521,6 +522,9 @@ func TestAFileWithAnImagesNameThatIsNotThatImageIsShownAsTextOrRefused(t *testin
 	_, err := readWorkspaceFile(ws, "gif.png")
 	refusedAs(t, err, "notText")
 	_, err = readWorkspaceFile(ws, "big.png")
+	refusedAs(t, err, "tooBig")
+	// Text keeps the text's limit, whatever it is named.
+	_, err = readWorkspaceFile(ws, "big-text.png")
 	refusedAs(t, err, "tooBig")
 	// An SVG is text: the page draws it from that.
 	if got, err := readWorkspaceFile(ws, "picture.svg"); err != nil || got.Image != "" || !strings.HasPrefix(got.Text, "<svg") {
@@ -531,10 +535,11 @@ func TestAFileWithAnImagesNameThatIsNotThatImageIsShownAsTextOrRefused(t *testin
 func TestImagesAndTextWithAnImagesNameAreFilesToShowButNotOtherFilesWithNULs(t *testing.T) {
 	ws, _ := workspaceWith(t, map[string]string{
 		"a.png": imageBytes["a.png"], "fake.png": "a\x00b", "gif.png": imageBytes["d.gif"], "words.png": "words",
-		"big.png": imageBytes["a.png"] + strings.Repeat("\x00", maxViewedFile),
+		"big.png": imageBytes["a.png"] + strings.Repeat("\x00", maxViewedImage), "large.png": imageBytes["a.png"] + strings.Repeat("\x00", maxViewedFile),
+		"big-text.png": strings.Repeat("a", maxViewedFile+1),
 	})
-	got := viewableFiles(ws, []string{"a.png", "fake.png", "gif.png", "words.png", "big.png"})
-	if want := []string{"a.png", "words.png"}; !reflect.DeepEqual(got, want) {
+	got := viewableFiles(ws, []string{"a.png", "fake.png", "gif.png", "words.png", "big.png", "large.png", "big-text.png"})
+	if want := []string{"a.png", "words.png", "large.png"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
@@ -551,5 +556,20 @@ func TestTheFileCallGivesAnImageAsAnImageAndTextWithAnImagesNameAsText(t *testin
 	var text struct{ Path, Text, Image string }
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &text) != nil || text.Text != "words" || text.Image != "" {
 		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+// A picture is easily over the 1 MB text is held to (a screenshot of a large screen): pictures have their own, larger limit.
+func TestAnImageOverTheTextLimitIsShownUpToItsOwn(t *testing.T) {
+	large := imageBytes["a.png"] + strings.Repeat("\x00", maxViewedFile)
+	ws, _ := workspaceWith(t, map[string]string{"large.png": large, "huge.png": imageBytes["a.png"] + strings.Repeat("\x00", maxViewedImage)})
+	got, err := readWorkspaceFile(ws, "large.png")
+	if err != nil || got.Image != "data:image/png;base64,"+base64.StdEncoding.EncodeToString([]byte(large)) {
+		t.Errorf("large.png: %v", err)
+	}
+	_, err = readWorkspaceFile(ws, "huge.png")
+	var refused fileRefused
+	if !errors.As(err, &refused) || refused.Kind != "tooBig" || !strings.Contains(refused.Message, "10 MB") {
+		t.Errorf("huge.png: %v, want it too big, saying the picture limit", err)
 	}
 }
