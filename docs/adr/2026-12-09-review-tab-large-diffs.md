@@ -45,4 +45,5 @@ hidden panel split the cost each way, the same in total; `contain` on the cards 
 ## Not verified
 
 Safari/WebKit. Long lines that wrap were tried by hand (a throwaway review, 2026-12-10): the first going to a comment fell short, which
-led to the jumps and the page's own anchoring above.
+led to the jumps and the page's own anchoring above; with them, tried again at full width and at about 80% and 50% of it: each comment
+landed under its file's header (the last, at the end of the last file, in full at the bottom), and scrolling through the long lines stayed still.
