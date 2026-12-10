@@ -4084,7 +4084,10 @@
       const edited = !!(c.was && c.was.length)
       const unsent = yours && !c.sent
       const editing = yours && reviewView.editing && reviewView.editing.thread === t.id && reviewView.editing.at === c.at
-      const head = el('div', {}, el('span', { class: 'who', text: c.author === 'agent' ? 'Agent' : 'You' }), stamp(c.at),
+      // A comment copies as the Markdown it was written in, to pass a finding on: its lists and code as they were.
+      const copy = editing ? null : el('button', { type: 'button', class: 'copy-message small ghost', title: 'Copy this comment as Markdown',
+        'aria-label': 'Copy this comment as Markdown', onclick: () => copyText(c.body) }, copyIcon())
+      const head = el('div', {}, el('span', { class: 'who', text: c.author === 'agent' ? 'Agent' : 'You' }), stamp(c.at), copy,
         edited ? el('button', { type: 'button', class: 'ghost review-edited', text: 'edited', 'aria-expanded': String(reviewView.earlier.has(c.at)),
           title: 'Show what it said before', onclick: () => { toggle(reviewView.earlier, c.at); redrawReview() } }) : null,
         unsent ? el('span', { class: 'review-unsent', text: edited ? 'edit not sent yet' : 'not sent yet' }) : null,

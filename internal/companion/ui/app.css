@@ -200,6 +200,9 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .msg .copy-message { margin-left: auto; padding: 2px 4px; line-height: 0; opacity: 0.55; user-select: none; }
 .msg .copy-message svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
 .msg:hover .copy-message, .msg .copy-message:focus-visible { opacity: 1; }
+.review-thread .comment .copy-message { margin-left: 6px; padding: 2px 4px; line-height: 0; opacity: 0.55; vertical-align: middle; }
+.review-thread .comment .copy-message svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
+.review-thread .comment:hover .copy-message, .review-thread .comment .copy-message:focus-visible { opacity: 1; }
 .msg a { color: var(--accent); }
 .typing { align-self: flex-start; display: inline-flex; gap: 4px; padding: 9px 12px; border-radius: 10px 10px 10px 2px; background: var(--row-hover); border: 1px solid var(--line); }
 .typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: typing 1.2s infinite ease-in-out; }
