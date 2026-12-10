@@ -69,6 +69,53 @@ It is an indicator, not a measure of what the sandbox takes on the host, and its
    what can be freed: stopped sandboxes that can be removed, old images.
 3. **Possibly, what vibe itself adds on the host**: `~/.vibe` (logs, transcripts, clipboard items, kits), so it isn't a mystery.
 
+### Phase 3: where the space went (asked 2026-12-10; a branch after the file reference work)
+
+An agent in one of the user's sandboxes ran out of disk (2026-12-10), and finding out why meant digging by hand. Wanted: a tree of
+sizes, as qdirstat shows one (screenshot shared 2026-12-10): each folder with its share of its parent as a bar, the percentage, its
+size, how many items, files and subfolders it holds, and when it last changed; sorted largest first; expanding folder by folder.
+qdirstat's treemap (every file as a rectangle by size) is a nice-to-have after the tree, not a must.
+
+- **Where:** a pop-over from the disk bar (phase 1): click the bar, browse the tree, with the treemap under it (the user's
+  choice, 2026-12-10: "a browseable view with a treemap"); also from the Files tab when there is one (`docs/plan-editor.md`), on the
+  sandbox's own disks (`/` and the Docker disk), each mount counted on its own (`du -x`): the host's folders shared in are the
+  host's and would swamp it.
+- **How:** one `sbx exec` per level opened, not one per folder (see the lesson on minimising sbx calls): `du` to a depth of 2 or 3
+  from the folder opened, sizes in bytes, read once and kept until Refresh. A first look at `/` may take a while on a full disk:
+  it says so as it goes, and can be stopped.
+- **What it offers:** the path to copy; perhaps "Ask the agent about this folder". Deleting from the page is not part of it (the
+  agent, or the user in a terminal, does that).
+
+- **Space held by deleted files (seen 2026-12-10):** the full sandbox was freed by restarting it alone: files deleted while a
+  process still had them open keep their space until that process lets go, and no folder tree shows them. The pop-over lists them
+  in a row of its own ("held by running programs after being deleted"): each `/proc/<pid>/fd/*` whose link ends " (deleted)",
+  with the program (`/proc/<pid>/comm`, its command line), the file's old path and its size (`stat -L` on the fd). Checked in a
+  sandbox the same day: a 50 MB file held open by `sleep` and deleted was found with its pid, path and exact size. The same
+  exec as the tree, run as root (sbx exec), as another user's processes' fds can't be read otherwise. Also a hint when `df`'s
+  used is well above the tree's total. **Offers:** stop that program (asking first, naming it; the agent's own processes are
+  among them), or empty the file in place (`: > /proc/<pid>/fd/<n>`, which frees the space without stopping anything, but the
+  program may not expect it: say so); restarting the sandbox frees all of it, as it did here.
+
+### Choosing a larger disk at setup (asked 2026-12-10)
+
+The sandbox's own disk is 20G (seen in two sandboxes), and an agent filled one. Some users want to run vibe on a folder holding
+several projects, which will fill it sooner. Wanted: a way to ask for a larger disk when the sandbox is made (`--setup`, the
+profile, or the rebuild), if sbx allows it.
+
+**What sbx v0.56.0 offers (read 2026-12-10, sbx installed with `vibe --install-sbx` in a sandbox):**
+- `sbx create` has no disk flag (`--cpus` and `--memory` only).
+- The Docker disk (`/var/lib/docker`) has a documented setting, `sandbox.disk.dockerVolume` (default `10g`, minimum 512 MiB):
+  "Applies to sandboxes created after the change; existing volumes are never resized. Set DOCKER_SANDBOXES_DOCKER_SIZE to override
+  one sandbox." So a larger Docker disk means a rebuild.
+- The root disk (`/`, 20G) has no setting. The binary holds `DOCKER_SANDBOXES_ROOT_SIZE`, undocumented, beside
+  `DOCKER_SANDBOXES_DOCKER_SIZE`: by its name, the same for `/`. **Unverified:** a sandbox can't make a sandbox, so it needs a
+  try on the host: `DOCKER_SANDBOXES_ROOT_SIZE=40g vibe -r` (vibe runs `sbx create` with its own environment), then `df -h /` in
+  the sandbox. If it works, it is undocumented: ask the sbx team whether it is meant to be used before vibe relies on it.
+- `sbx df` shows the host's disk use by images, containers, volumes and the kit cache (for phase 2).
+
+**Then:** a disk size in the profile (or `--setup`), passed as those variables to `sbx create`, and said on a rebuild ("this
+sandbox's disk: 40G"). This answers question 3 below.
+
 ## Cost
 
 - The CPU and memory figures come from one `sbx exec` per poll, `cat /proc/stat /proc/meminfo` (`readSandboxLoad`,
