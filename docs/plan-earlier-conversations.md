@@ -61,13 +61,21 @@ sandbox until it is rebuilt.
 - **Drawing them** means making page events from the transcript: its `user` and `assistant` lines carry the same API messages as
   the `stream-json` lines the page draws now, so most map across (a user line with a string prompt → a user event; assistant and
   tool-result lines → agent events; a turn's end → done). What vibe added itself (notes, errors, denied, review events) can't be
-  rebuilt. Only the last 2000 events are needed, so only the file's tail is read, but a 134 MB file is still a long trip
-  through `sbx exec`: show progress, and stop at the page record's bounds.
+  rebuilt.
+- **Only the last 10 turns are drawn** (agreed 2026-12-10). The sandbox sends only the file's tail (`tail -c`, a few MB, not
+  134 MB), and the host keeps the last 10 turns from it, or fewer when the tail holds fewer. A turn starts at a user line whose
+  content is a prompt, not a tool result. A single turn can be huge, so the tail's bytes bound it too: a turn cut by the bound
+  is drawn from where the tail starts, and says so. The page prefaces it: "This was a long conversation; its last 10 turns are
+  shown. The agent remembers all of it." (`--resume` reads the whole transcript in the sandbox: only the page shows less.)
+- **The summary** of such a conversation is made from all its prompts (small even in a long one) and the agent's last few
+  answers, so it says what the conversation was about, not only how it ended. They are gathered in the sandbox, in the same
+  exec as the summary is made: the whole file never leaves it.
+- Conversations kept by vibe from now on don't need any of this: their page record comes back as it was.
 - **Risk:** the transcript's format is Claude Code's own and not documented; only `type`, `message`, `timestamp`, `gitBranch` and
   `isSidechain` are relied on, and a line not understood is skipped and counted, not fatal.
 
-First step on the branch: a spike that turns one real transcript into page events and times reading the largest one through
-`sbx exec`, before building the rest on it.
+First step on the branch: a spike that turns one real transcript's last 10 turns into page events (checking where turns start,
+including in a compacted conversation) and times sending a tail through `sbx exec`, before building the rest on it.
 
 ## Still open, for play-testing
 
