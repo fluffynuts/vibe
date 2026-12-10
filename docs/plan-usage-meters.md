@@ -69,6 +69,30 @@ It is an indicator, not a measure of what the sandbox takes on the host, and its
    what can be freed: stopped sandboxes that can be removed, old images.
 3. **Possibly, what vibe itself adds on the host**: `~/.vibe` (logs, transcripts, clipboard items, kits), so it isn't a mystery.
 
+### Phase 3: where the space went (asked 2026-12-10; a branch after the file reference work)
+
+An agent in one of the user's sandboxes ran out of disk (2026-12-10), and finding out why meant digging by hand. Wanted: a tree of
+sizes, as qdirstat shows one (screenshot shared 2026-12-10): each folder with its share of its parent as a bar, the percentage, its
+size, how many items, files and subfolders it holds, and when it last changed; sorted largest first; expanding folder by folder.
+qdirstat's treemap (every file as a rectangle by size) is a nice-to-have after the tree, not a must.
+
+- **Where:** opened from the disk bar (phase 1), and from the Files tab when there is one (`docs/plan-editor.md`), on the
+  sandbox's own disks (`/` and the Docker disk), each mount counted on its own (`du -x`): the host's folders shared in are the
+  host's and would swamp it.
+- **How:** one `sbx exec` per level opened, not one per folder (see the lesson on minimising sbx calls): `du` to a depth of 2 or 3
+  from the folder opened, sizes in bytes, read once and kept until Refresh. A first look at `/` may take a while on a full disk:
+  it says so as it goes, and can be stopped.
+- **What it offers:** the path to copy; perhaps "Ask the agent about this folder". Deleting from the page is not part of it (the
+  agent, or the user in a terminal, does that).
+
+### Choosing a larger disk at setup (asked 2026-12-10)
+
+The sandbox's own disk is 20G (seen in two sandboxes), and an agent filled one. Some users want to run vibe on a folder holding
+several projects, which will fill it sooner. Wanted: a way to ask for a larger disk when the sandbox is made (`--setup`, the
+profile, or the rebuild), if sbx allows it. **First find out:** whether `sbx create` takes a disk size (the user to run
+`sbx create --help` on their host), and whether a sandbox's disk can be grown in place or only by a rebuild. This answers
+question 3 below.
+
 ## Cost
 
 - The CPU and memory figures come from one `sbx exec` per poll, `cat /proc/stat /proc/meminfo` (`readSandboxLoad`,
