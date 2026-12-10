@@ -789,9 +789,9 @@
     $('convo-blocked-more').hidden = !state.quietHosts
     if (!hosts.length) return
     const named = hosts.slice(0, 3).join(', ') + (hosts.length > 3 ? ' and ' + (hosts.length - 3) + ' more' : '')
-    $('convo-blocked-text').textContent = (hosts.length === 1 ? '1 host the sandbox tried to reach is blocked: ' : hosts.length + ' hosts the sandbox tried to reach are blocked: ') +
+    setText($('convo-blocked-text'), (hosts.length === 1 ? '1 host the sandbox tried to reach is blocked: ' : hosts.length + ' hosts the sandbox tried to reach are blocked: ') +
       named + '. You can unblock ' + (hosts.length === 1 ? 'it' : 'them') + ' in the Network log tab.' +
-      (state.quietHostsError ? ' (The hosts you said never to be told of are told of all the same: ' + state.quietHostsError + ')' : '')
+      (state.quietHostsError ? ' (The hosts you said never to be told of are told of all the same: ' + state.quietHostsError + ')' : ''))
   }
 
   // withBlockedNews is attention with the Network log tab's, when hosts are
@@ -5132,16 +5132,16 @@
   // packages: it can't, itself, while its command waits for the approval.
   function renderPackagesWaiting(waiting) {
     $('convo-packages').hidden = waiting === 0
-    $('convo-packages-text').textContent = waiting === 1 ? '1 package request is waiting for your approval.'
-      : waiting + ' package requests are waiting for your approval.'
+    setText($('convo-packages-text'), waiting === 1 ? '1 package request is waiting for your approval.'
+      : waiting + ' package requests are waiting for your approval.')
   }
 
   // The conversation says too when packages the sandbox restored could be
   // fetched for the user's IDE: it can't find them until the user allows it.
   function renderSyncWaiting(count) {
     $('convo-sync').hidden = count === 0
-    $('convo-sync-text').textContent = packagesWord(count) + " the sandbox restored " + (count === 1 ? "isn't" : "aren't") +
-      " in your package cache, so your IDE can't find " + (count === 1 ? 'it' : 'them') + '.'
+    setText($('convo-sync-text'), packagesWord(count) + " the sandbox restored " + (count === 1 ? "isn't" : "aren't") +
+      " in your package cache, so your IDE can't find " + (count === 1 ? 'it' : 'them') + '.')
   }
 
   // Once the packages are in the user's cache, the files the sandbox generated still name its own
@@ -5195,11 +5195,11 @@
     $('convo-stale-ask').hidden = staleTidy.tidying
     $('convo-stale-dismiss').hidden = staleTidy.tidying
     if (!count) return
-    $('convo-stale-text').textContent = staleTidy.tidying
+    setText($('convo-stale-text'), staleTidy.tidying
       ? 'The agent is tidying up the restored packages, so the generated files name your package cache…'
       : staleTidy.tidied
         ? "The agent's tidy-up didn't reach every project (one outside the solution it restored, perhaps). " + staleText(count, projects)
-        : staleText(count, projects)
+        : staleText(count, projects))
   }
 
   // staleTurnEnded is the end of the agent's turn: a tidy-up asked for in it is over, and a scan asked for now says what it left.

@@ -127,3 +127,26 @@ test("the Network log marks a host never told of, which can still be allowed, an
   } finally { p.close() }
 })
 
+// The notices over the conversation were written afresh on every poll, the same words in a new text node, which took away
+// a selection in them: the blocked hosts couldn't be selected to copy.
+test('the notices over the conversation keep their text while it says the same, so it can be selected', async () => {
+  const p = await quietPage(['noisy.example'], [])
+  try {
+    const kept = (id) => {
+      const node = p.$(id).firstChild
+      const range = p.window.document.createRange()
+      range.selectNodeContents(p.$(id))
+      p.window.getSelection().removeAllRanges()
+      p.window.getSelection().addRange(range)
+      return node
+    }
+    const blocked = kept('convo-blocked-text')
+    await p.poll()
+    await p.poll()
+    assert.equal(p.$('convo-blocked-text').firstChild, blocked, 'the same words, the same text')
+    assert.match(p.window.getSelection().toString(), /noisy\.example/)
+    p.at.blocked = ['noisy.example', 'more.example']
+    await p.poll()
+    assert.match(p.$('convo-blocked-text').textContent, /more\.example/, 'new words are shown')
+  } finally { p.close() }
+})
