@@ -23,8 +23,11 @@ hidden panel split the cost each way, the same in total; `contain` on the cards 
 - **A file's lines are drawn as it comes near the screen** (`watchNear`, observing every card against `#panel-review`, 800 px margin) and
   dropped as it leaves, leaving a placeholder of the height the lines had (`reviewView.bodyHeights`, by path and layout), or the height
   reckoned from the hunks before it was ever drawn (`gapHeight`/`linesHeight`). Commented files, and one with a comment being written,
-  are always drawn. Only the placeholder and table are swapped, so the browser's scroll anchor is kept. Going far is an instant scroll;
-  near, a smooth one. To Review went from about 1000 ms to about 190 ms.
+  are always drawn. Only the placeholder and table are swapped, and the page keeps what is read still itself: a card wholly above it that
+  grows or shrinks moves the scroll by as much, with the browser's scroll anchoring turned off on the tab (it let a file whose long lines
+  wrapped push a comment jumped to off the screen, in Firefox; Safari has none). Going to a file, a comment or a match is always an instant
+  jump: a smooth scroll, aimed where its target was as it set out, fell short by whatever was drawn taller on the way. To Review went from
+  about 1000 ms to about 190 ms.
 - **The tab has its own search** (`reviewFind`: the magnifier in the bar, F3, and Ctrl+F or Cmd+F on the tab), as the browser's find sees
   only the files drawn. It searches the diff's lines in every file shown (not those the filter hides, nor those ticked Viewed), without
   regard to case, from the file the page is in; going to a match draws its file. Ctrl+F pressed again inside the search is the browser's,
@@ -34,9 +37,12 @@ hidden panel split the cost each way, the same in total; `contain` on the cards 
 
 - Not searched: lines opened from the gaps between hunks, comments (always drawn, so the browser finds them), and paths (the tree's filter
   is for those).
-- A placeholder's reckoned height is short by any wrapping of long lines until the file has been drawn once.
-- `bigreview.firefox.test.js` (200 files) keeps going to a comment, the tree and the search working on files not drawn.
+- A placeholder's reckoned height is short by any wrapping of long lines until the file has been drawn once: the scrollbar's thumb
+  changes as such a file is drawn, but what is read stays put.
+- `bigreview.firefox.test.js` (200 files) keeps going to a comment, the tree and the search working on files not drawn;
+  `nearcomment.firefox.test.js` keeps a comment a little way down, past a file whose lines wrap, landing under its file's header.
 
 ## Not verified
 
-Safari/WebKit; long lines that wrap, by hand.
+Safari/WebKit. Long lines that wrap were tried by hand (a throwaway review, 2026-12-10): the first going to a comment fell short, which
+led to the jumps and the page's own anchoring above.

@@ -567,6 +567,8 @@ td.actions > button + button { margin-left: 4px; }
 .panel-review { overflow: auto; padding-top: 0; }
 #panel-review > .bar { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 10px 0; margin: 0; }
 .review-file { scroll-margin-top: calc(var(--review-bar-h, 48px) + 8px); }
+/* What is read is kept still by the page itself as lines above it are drawn or dropped (swapLines): the browser's anchoring would move it twice. */
+#panel-review { overflow-anchor: none; }
 .review-tree-pane { position: sticky; top: var(--review-bar-h, 48px); max-height: var(--review-tree-max, 80vh); overflow: auto; padding: 8px 8px 8px 4px; }
 .review-splitter { align-self: stretch; cursor: col-resize; background: var(--line); width: 2px; margin: 0 2px; }
 .review-splitter:hover, .review-splitter:focus-visible, .review-splitter.dragging { background: var(--accent); width: 4px; margin: 0 1px; outline: none; }

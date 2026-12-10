@@ -2638,14 +2638,13 @@
     scrollReviewTo(card)
   }
 
-  // scrollReviewTo scrolls the diff to el: smoothly when it is near, at once when it is far. A smooth scroll is aimed where
-  // el is as it sets out, and the files whose lines are drawn on its way (watchNear) can be taller than their place was
-  // guessed to be, moving el on: one far down was missed by thousands of pixels. Jumped to, only the files near el are
-  // drawn, and the browser's scroll anchoring keeps el where it landed as those above it grow.
+  // scrollReviewTo jumps the diff to el, never scrolling smoothly: a smooth scroll is aimed where el is as it sets out, and
+  // the files whose lines are drawn on its way (watchNear) can be taller than their place was guessed to be (long lines
+  // wrap), moving el on: one far down was missed by thousands of pixels, and one a screen or two down by the height of a
+  // file whose lines wrap. Jumped to, only the files near el are drawn, and the browser's scroll anchoring keeps el where
+  // it landed as those above it grow.
   function scrollReviewTo(el) {
-    const panel = $('panel-review')
-    const far = Math.abs(el.getBoundingClientRect().top - panel.getBoundingClientRect().top) > 2 * panel.clientHeight
-    el.scrollIntoView({ behavior: far ? 'instant' : 'smooth', block: 'start' })
+    el.scrollIntoView({ behavior: 'instant', block: 'start' })
   }
 
   // setCommentOrder sets the order the comment arrows go in, 'path' or
@@ -3726,18 +3725,29 @@
     swapLines(f, card)
   }
 
-  // swapLines puts file f's lines, or their place, in its card, as they are to be now, leaving the rest of the card be: the
-  // browser keeps what is on the screen still, as lines are drawn or dropped above it, by an element on the screen (its
-  // scroll anchoring), and a card drawn afresh whole takes that element away when it is the one at the top.
+  // swapLines puts file f's lines, or their place, in its card, as they are to be now, leaving the rest of the card be (a card
+  // drawn afresh whole would take away what is being read when it is the one at the top). What is on the screen is kept still:
+  // a card wholly above it that grows or shrinks moves the scroll by as much. Not left to the browser's scroll anchoring, which
+  // let a file just above a comment jumped to, its long lines wrapping far taller than reckoned, push the comment off the
+  // screen (Firefox), and which Safari hasn't got.
   function swapLines(f, card) {
     const d = reviewView.drawn
     const o = d && d.files === reviewView.files ? d.ordered.find((x) => x.file === f) : null
     const lines = (c) => c.querySelector(':scope > .review-lazy, :scope > table.review-lines')
     const now = lines(card)
     const next = o && lines(fileCard(f, o.stop, o.step, d.files.indexOf(f), d.placed, d.threads))
+    const panel = $('panel-review')
+    const above = card.getBoundingClientRect().bottom <= reviewReadingTop()
+    const was = card.offsetHeight
     if (now && next) now.replaceWith(next)
     else redrawCard(f)
+    if (above) panel.scrollTop += card.offsetHeight - was
     reviewFindAgainSoon(false)
+  }
+
+  // reviewReadingTop is where what is read on the Review tab starts, on the screen: the bottom of its bar, pinned over the top.
+  function reviewReadingTop() {
+    return $('panel-review').querySelector(':scope > .bar').getBoundingClientRect().bottom
   }
 
   // dropLines takes file f's lines off the page, its card gone well away from the screen, leaving their height in their
