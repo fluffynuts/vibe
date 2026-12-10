@@ -125,3 +125,26 @@ test('F3 opens the search on the Review tab, and Escape closes it, its marks gon
     assert.deepEqual(highlighted(p, 'review-find-match'), [])
   } finally { p.close() }
 })
+
+// The browser's own find sees only the files drawn so far: on the Review tab, Ctrl+F (Cmd+F) opens the tab's search instead. Pressed
+// again in that search, it is the browser's, for whatever else the page shows.
+test("Ctrl+F or Cmd+F opens the Review tab's search; again from inside it, and on other tabs, it is the browser's", async () => {
+  const p = await findPage()
+  try {
+    const press = (opts, at = p.window.document) => {
+      const ev = new p.window.KeyboardEvent('keydown', { key: 'f', bubbles: true, cancelable: true, ...opts })
+      at.dispatchEvent(ev)
+      return ev.defaultPrevented
+    }
+    assert.equal(press({ ctrlKey: true }), true, 'taken from the browser')
+    assert.equal(p.$('review-find').hidden, false)
+    assert.equal(p.window.document.activeElement, p.$('review-find-input'))
+    assert.equal(press({ ctrlKey: true }, p.$('review-find-input')), false, 'again, inside the search: the browser’s')
+    p.$('review-find-input').dispatchEvent(new p.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    assert.equal(press({ metaKey: true }), true, 'Cmd+F too')
+    assert.equal(p.window.document.activeElement, p.$('review-find-input'))
+    assert.equal(press({ ctrlKey: true, shiftKey: true }), false, 'Ctrl+Shift+F is something else')
+    await p.click('tab-conversation')
+    assert.equal(press({ ctrlKey: true }), false, 'another tab: the browser’s')
+  } finally { p.close() }
+})

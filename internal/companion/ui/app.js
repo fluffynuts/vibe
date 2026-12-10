@@ -9313,6 +9313,15 @@
       else if (document.activeElement === $('review-find-input')) stepReviewFind(ev.shiftKey ? -1 : 1)
       else { $('review-find-input').focus(); $('review-find-input').select() }
     })
+    // Ctrl+F (Cmd+F) too, as the browser's find can't see the files not drawn yet. Pressed again in the search, it is let through
+    // to the browser, for the rest of the page.
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key.toLowerCase() !== 'f' || !(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey) return
+      if (state.tab !== 'review' || $('review-body').hidden || document.activeElement === $('review-find-input')) return
+      ev.preventDefault()
+      if (!reviewFind.open) openReviewFind()
+      else { $('review-find-input').focus(); $('review-find-input').select() }
+    })
   }
   setUpReviewFind()
 

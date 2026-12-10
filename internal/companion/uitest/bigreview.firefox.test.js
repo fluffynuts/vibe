@@ -85,7 +85,8 @@ test('the comment arrows go round to the last comment, far down, and put it just
 test("the page's search finds a line in a file far down, not drawn yet, and brings it into view, marked", async () => {
   const page = await reviewPage()
   try {
-    await page.click('#review-find-open')
+    await page.keyboard.press('Control+f')
+    await page.waitForFunction(() => document.activeElement === document.getElementById('review-find-input'))
     await page.fill('#review-find-input', 'line 30 of file 150 changed')
     await page.waitForFunction(() => document.getElementById('review-find-count').textContent === '1 of 1')
     await page.waitForFunction(() => {
