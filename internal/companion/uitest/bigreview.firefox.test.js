@@ -27,11 +27,14 @@ const name = (n) => `file${String(n).padStart(4, '0')}.go`
 test('a big review draws the lines of the files near the screen, and of every file with a comment', async () => {
   const page = await reviewPage()
   try {
-    const drawn = await page.evaluate(() => [...document.querySelectorAll('.review-file')]
-      .filter((c) => c.querySelector(':scope > table.review-lines')).map((c) => c.dataset.path.replace(/.*\//, '')))
+    // Counted at one moment: files come near the screen, and are drawn, between two calls into the page.
+    const { drawn, waiting } = await page.evaluate(() => ({
+      drawn: [...document.querySelectorAll('.review-file')]
+        .filter((c) => c.querySelector(':scope > table.review-lines')).map((c) => c.dataset.path.replace(/.*\//, '')),
+      waiting: document.querySelectorAll('.review-file > .review-lazy').length,
+    }))
     assert.ok(drawn.length < 50, `${drawn.length} of 200 files drawn`)
     for (const n of [0, 100, 109]) assert.ok(drawn.includes(name(n)), `${name(n)}, commented on, is drawn`)
-    const waiting = await page.evaluate(() => document.querySelectorAll('.review-file > .review-lazy').length)
     assert.equal(waiting, 200 - drawn.length, 'the rest hold their place, waiting to be drawn')
   } finally { await page.close() }
 })
