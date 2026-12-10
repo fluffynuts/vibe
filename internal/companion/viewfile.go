@@ -101,6 +101,9 @@ type workspaceFile struct {
 	Size int64  `json:"size,omitempty"`
 	// PastCeiling is that a part's file is past maxEverShown, so can't be asked for whole.
 	PastCeiling bool `json:"pastCeiling,omitempty"`
+	// FirstLine is which line of the file a part starts at, for its lines to be numbered as the file's are: 0 for the last
+	// part of a file past maxEverShown, as counting the lines before it would be reading all of it.
+	FirstLine int `json:"firstLine,omitempty"`
 	// Colour is the text of a code file as coloured runs, a line at a time, as
 	// the Review tab has them, or why it isn't (too long); nil for Markdown,
 	// which the page draws as Markdown, and for text whose language isn't
@@ -211,6 +214,7 @@ func readWorkspacePart(workspace, asked, part string) (workspaceFile, error) {
 		return workspaceFile{}, fileRefused{Kind: "bad", Message: "a picture is shown whole"}
 	}
 	var data []byte
+	firstLine := 1
 	switch {
 	case part == "all":
 		if size > maxEverShown {
@@ -231,7 +235,14 @@ func readWorkspacePart(workspace, asked, part string) (workspaceFile, error) {
 		from := max(size-maxViewedFile, 0)
 		data, err = readSpan(f, from, maxViewedFile)
 		if err == nil && from > 0 {
+			read := len(data)
 			data = cutStart(data)
+			firstLine = 0
+			if size <= maxEverShown {
+				var before int
+				before, err = linesBefore(f, from+int64(read-len(data)))
+				firstLine = before + 1
+			}
 		}
 	case image:
 		if size > maxViewedImage {
@@ -261,6 +272,9 @@ func readWorkspacePart(workspace, asked, part string) (workspaceFile, error) {
 	if part != "" {
 		got.Size = size
 		got.PastCeiling = size > maxEverShown
+		if part != "all" {
+			got.FirstLine = firstLine
+		}
 	}
 	if image {
 		got.Image = "data:" + typ + ";base64," + base64.StdEncoding.EncodeToString(data)
@@ -280,6 +294,23 @@ func readSpan(f *os.File, from, most int64) ([]byte, error) {
 		data = []byte{}
 	}
 	return data, err
+}
+
+// linesBefore is how many lines of f end before offset end.
+func linesBefore(f *os.File, end int64) (int, error) {
+	count := 0
+	buf := make([]byte, 256<<10)
+	r := io.NewSectionReader(f, 0, end)
+	for {
+		n, err := r.Read(buf)
+		count += bytes.Count(buf[:n], []byte{'\n'})
+		if err == io.EOF {
+			return count, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+	}
 }
 
 // cutEnd is the start of a file cut off by the end of data at its last line end, or, with none, its last whole character.

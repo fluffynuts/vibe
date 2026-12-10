@@ -7765,7 +7765,7 @@
       : []
     try {
       const shown = text === '' ? [el('p', { class: 'fv-empty', text: 'Empty File' })]
-        : source ? codeView(text, res.body.colour, step.at)
+        : source ? codeView(text, res.body.colour, step.at, res.body.part === 'tail' ? res.body.firstLine || null : 1)
           // Drawn as an image, never put in the page as markup: so nothing in it runs, and it reaches nothing of the page's.
           : isSvg ? [el('img', { class: 'fv-image', src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text), alt: path })]
             : [markdown(text, { at: step.at, asFile: true })]
@@ -7824,7 +7824,8 @@
     if (!body.part) { bar.hidden = true; return }
     const size = sizeText(body.size || 0)
     const which = body.part === 'head' ? 'the first 1 MB of ' + size + ', to the end of a line'
-      : body.part === 'tail' ? 'the last 1 MB of ' + size + ', from the start of a line' : 'all of it, ' + size
+      : body.part === 'tail' ? 'the last 1 MB of ' + size + ', from the start of a line' + (body.firstLine ? '' : ' (lines not numbered: counting them would mean reading all of it)')
+        : 'all of it, ' + size
     bar.replaceChildren(el('span', { text: 'Showing ' + which + '.' }), ...partButtons(body, body.part, step))
     bar.hidden = false
   }
@@ -7838,23 +7839,23 @@
 
   function lineCount(text) { return text === '' ? 0 : fileLines(text).length }
 
-  // codeView is a file as text, a line at a time, each numbered: coloured where the host gave its colours (by what
-  // each run of a line is: a line they no longer spell is plain), saying why where it didn't colour it, and the
-  // lines at ({ from, to }) marked. The numbers are drawn by the page's style, so they are not in the text: what is
-  // selected and copied is the file's.
-  function codeView(text, colour, at = null) {
+  // codeView is a file as text, a line at a time, each numbered from first (a part of a file is numbered as the file's lines
+  // are; null when that isn't known, and they aren't numbered): coloured where the host gave its colours (by what each run
+  // of a line is: a line they no longer spell is plain), saying why where it didn't colour it, and the lines at ({ from, to })
+  // marked. The numbers are drawn by the page's style, so they are not in the text: what is selected and copied is the file's.
+  function codeView(text, colour, at = null, first = 1) {
     const note = colour && colour.skipped ? [el('p', { class: 'muted', text: 'Not coloured: ' + colour.skipped })] : []
     const coloured = !!colour && Array.isArray(colour.lines)
     const lines = fileLines(text)
     const ends = text !== '' && /\n$/.test(text)
-    const code = el('code', { class: 'fv-lines' })
-    code.style.setProperty('--fv-digits', String(String(lines.length).length))
+    const code = el('code', { class: first ? 'fv-lines' : 'fv-lines fv-unnumbered' })
+    code.style.setProperty('--fv-digits', String(String((first || 1) + lines.length - 1).length))
     lines.forEach((line, i) => {
-      const n = i + 1
+      const n = (first || 1) + i
       const runs = coloured ? R.lineRuns(colour.lines[i], line) : null
       const parts = runs ? runs.map((r) => r.kind ? el('span', { class: 'hl-' + r.kind, text: visible(r.text) }) : visible(r.text)) : [visible(line)]
       const isMarked = !!at && n >= at.from && n <= at.to
-      code.append(el('span', { class: 'fv-line' + (isMarked ? ' marked' : ''), 'data-n': String(n) }, ...parts))
+      code.append(el('span', { class: 'fv-line' + (isMarked ? ' marked' : ''), ...(first ? { 'data-n': String(n) } : {}) }, ...parts))
       if (i < lines.length - 1 || ends) code.append('\n')
     })
     return [...note, el('pre', {}, code)]

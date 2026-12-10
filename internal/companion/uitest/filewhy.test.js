@@ -184,3 +184,28 @@ test('Copy the path copies where the file is on the host, when vibe says', async
     assert.deepEqual(written, ['C:\\Users\\me\\proj\\app.zip'])
   } finally { p.close() }
 })
+
+const numbers = (p) => Array.from(p.$('file-view-body').querySelectorAll('.fv-line')).map((l) => l.dataset.n)
+
+test("the last 1 MB is numbered as the file's lines are; past the ceiling, its lines aren't numbered, and it says why", async () => {
+  const p = await whyPage('`big.log` and `huge.log`', {
+    files: {
+      'big.log': (part) => part === 'tail' ? { path: 'big.log', text: 'x\ny\n', part: 'tail', size: 7654321, firstLine: 65637 }
+        : { status: 413, body: { error: 'big.log is 7.3 MB', code: 'tooBig', size: 7654321 } },
+      'huge.log': (part) => part === 'tail' ? { path: 'huge.log', text: 'x\ny\n', part: 'tail', size: 116936704, pastCeiling: true }
+        : { status: 413, body: { error: 'huge.log is 111.5 MB', code: 'tooBig', size: 116936704, pastCeiling: true } },
+    },
+    why: { 'big.log': tooBigText, 'huge.log': { ...tooBigText, pastCeiling: true } },
+  })
+  try {
+    const [big, huge] = Array.from(p.$('convo-log').querySelectorAll('button.file-ref'))
+    await p.click(big)
+    await p.click(Array.from(p.$('file-view-body').querySelectorAll('button')).find((b) => /last/.test(b.textContent)))
+    assert.deepEqual(numbers(p), ['65637', '65638'])
+    await p.click('file-view-close')
+    await p.click(huge)
+    await p.click(Array.from(p.$('file-view-body').querySelectorAll('button')).find((b) => /last/.test(b.textContent)))
+    assert.deepEqual(numbers(p), [undefined, undefined])
+    assert.match(p.$('file-view-part').textContent, /not numbered/i)
+  } finally { p.close() }
+})

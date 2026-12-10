@@ -237,3 +237,31 @@ func TestAFileNotShownSaysWhereItIsOnTheHost(t *testing.T) {
 		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }
+
+// The last 1 MB is numbered as the file's lines are, so a line's number is its number in the file: the lines before it are
+// counted, up to the ceiling. Past it, counting them is reading the whole file, so its lines aren't numbered (FirstLine 0).
+func TestTheLastPartSaysWhichLineOfTheFileItStartsAt(t *testing.T) {
+	old := maxEverShown
+	maxEverShown = 3 << 20
+	t.Cleanup(func() { maxEverShown = old })
+	line := "0123456789ab\n"
+	lines := 2 * maxViewedFile / len(line)
+	ws, _ := workspaceWith(t, map[string]string{
+		"two.log":  strings.Repeat(line, lines),
+		"four.log": strings.Repeat(line, 2*(3<<20)/len(line)),
+		"one.txt":  strings.Repeat("é", maxViewedFile),
+	})
+	tail, err := readWorkspacePart(ws, "two.log", "tail")
+	if want := lines - strings.Count(tail.Text, "\n") + 1; err != nil || tail.FirstLine != want {
+		t.Errorf("two.log: first line %d, want %d (%v)", tail.FirstLine, want, err)
+	}
+	if head, err := readWorkspacePart(ws, "two.log", "head"); err != nil || head.FirstLine != 1 {
+		t.Errorf("two.log's head: first line %d (%v)", head.FirstLine, err)
+	}
+	if tail, err := readWorkspacePart(ws, "four.log", "tail"); err != nil || tail.FirstLine != 0 {
+		t.Errorf("four.log, past the ceiling: first line %d, want none (%v)", tail.FirstLine, err)
+	}
+	if tail, err := readWorkspacePart(ws, "one.txt", "tail"); err != nil || tail.FirstLine != 1 {
+		t.Errorf("one.txt, one long line cut: first line %d, want 1 (%v)", tail.FirstLine, err)
+	}
+}
