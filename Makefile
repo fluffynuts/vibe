@@ -57,6 +57,16 @@ check: fmt-check vet test ## run the formatting check, vet and tests
 dist: ## build a release zip file in dist/
 	./make.sh dist
 
+# The same for one platform, by name. Each is for the common machine of its kind (macOS: Apple silicon); GOARCH chooses another
+# (make dist-macos GOARCH=amd64 for an Intel Mac).
+.PHONY: dist-linux dist-windows dist-macos
+dist-linux: ## build a release zip for Linux in dist/ (amd64, or GOARCH)
+	./make.sh dist-linux
+dist-windows: ## build a release zip for Windows in dist/ (amd64, or GOARCH)
+	./make.sh dist-windows
+dist-macos: ## build a release zip for macOS in dist/ (arm64: Apple silicon, or GOARCH)
+	./make.sh dist-macos
+
 .PHONY: clean
 clean: ## remove vibe binary and dist/ folder
 	rm -f $(BINARY)

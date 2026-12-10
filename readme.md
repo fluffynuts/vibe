@@ -320,7 +320,9 @@ name that is only a fall-back for another (`libaio1` after `libaio1t64`) is repo
 It isn't part of a release (the zips hold only the bundle below).
 
 `make dist` (or `./make.sh dist`) packages a zip in `dist/` holding the binary and that bundle,
-for this machine or for whatever `GOOS`/`GOARCH` are set to. Every push to GitHub does this for
+for this machine or for whatever `GOOS`/`GOARCH` are set to. `make dist-linux`, `make dist-windows` and `make dist-macos`
+package one for that platform (amd64 for Linux and Windows, arm64 for macOS: Apple silicon; set `GOARCH` for another, as in
+`make dist-macos GOARCH=amd64` for an Intel Mac). Every push to GitHub does this for
 Linux, macOS and Windows on both amd64 and arm64 (`.github/workflows/build.yml`), after running
 the tests on all three, and attaches the zips to the workflow run. A push to master also
 publishes them as a GitHub release, versioned as `VERSION` plus the run number (`0.1.57`,
