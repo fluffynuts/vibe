@@ -506,18 +506,21 @@ func TestAnImageIsGivenAsItsBytesOfTheTypeItsNameSays(t *testing.T) {
 	}
 }
 
-func TestAFileWithAnImagesNameThatIsNotThatImageIsRefused(t *testing.T) {
+// A file named as an image is shown as the image only when it is one; otherwise it is any other file: text is shown as text
+// (the conversation names it, and the user can't tell it isn't an image), anything else is refused as not text.
+func TestAFileWithAnImagesNameThatIsNotThatImageIsShownAsTextOrRefused(t *testing.T) {
 	ws, _ := workspaceWith(t, map[string]string{
 		"text.png":    "just words",
 		"gif.png":     imageBytes["d.gif"],
 		"big.png":     imageBytes["a.png"] + strings.Repeat("\x00", maxViewedFile),
 		"picture.svg": "<svg xmlns='http://www.w3.org/2000/svg'/>",
 	})
-	for _, name := range []string{"text.png", "gif.png"} {
-		_, err := readWorkspaceFile(ws, name)
-		refusedAs(t, err, "notImage")
+	if got, err := readWorkspaceFile(ws, "text.png"); err != nil || got.Image != "" || got.Text != "just words" {
+		t.Errorf("text.png: got %+v, %v; want its text", got, err)
 	}
-	_, err := readWorkspaceFile(ws, "big.png")
+	_, err := readWorkspaceFile(ws, "gif.png")
+	refusedAs(t, err, "notText")
+	_, err = readWorkspaceFile(ws, "big.png")
 	refusedAs(t, err, "tooBig")
 	// An SVG is text: the page draws it from that.
 	if got, err := readWorkspaceFile(ws, "picture.svg"); err != nil || got.Image != "" || !strings.HasPrefix(got.Text, "<svg") {
@@ -525,18 +528,18 @@ func TestAFileWithAnImagesNameThatIsNotThatImageIsRefused(t *testing.T) {
 	}
 }
 
-func TestImagesAreFilesToShowButNotOtherFilesWithNULsOrAnImagesNameAlone(t *testing.T) {
+func TestImagesAndTextWithAnImagesNameAreFilesToShowButNotOtherFilesWithNULs(t *testing.T) {
 	ws, _ := workspaceWith(t, map[string]string{
 		"a.png": imageBytes["a.png"], "fake.png": "a\x00b", "gif.png": imageBytes["d.gif"], "words.png": "words",
 		"big.png": imageBytes["a.png"] + strings.Repeat("\x00", maxViewedFile),
 	})
 	got := viewableFiles(ws, []string{"a.png", "fake.png", "gif.png", "words.png", "big.png"})
-	if want := []string{"a.png"}; !reflect.DeepEqual(got, want) {
+	if want := []string{"a.png", "words.png"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
-func TestTheFileCallGivesAnImageAndSaysWhyNotForOneThatIsNot(t *testing.T) {
+func TestTheFileCallGivesAnImageAsAnImageAndTextWithAnImagesNameAsText(t *testing.T) {
 	ws, _ := workspaceWith(t, map[string]string{"a.png": imageBytes["a.png"], "text.png": "words"})
 	s := viewServer(t, ws)
 	rec := do(t, s, req{path: "/api/workspace-file?path=a.png", headers: authed(nil)})
@@ -545,9 +548,8 @@ func TestTheFileCallGivesAnImageAndSaysWhyNotForOneThatIsNot(t *testing.T) {
 		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 	rec = do(t, s, req{path: "/api/workspace-file?path=text.png", headers: authed(nil)})
-	var bad struct{ Error, Code string }
-	json.Unmarshal(rec.Body.Bytes(), &bad)
-	if rec.Code != http.StatusUnsupportedMediaType || bad.Code != "notImage" || !strings.Contains(bad.Error, "text.png") {
+	var text struct{ Path, Text, Image string }
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &text) != nil || text.Text != "words" || text.Image != "" {
 		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }

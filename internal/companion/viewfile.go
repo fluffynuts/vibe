@@ -27,7 +27,7 @@ const maxAskedPath = 500
 
 // fileRefused is why a file can't be shown, in the user's terms. Kind is for
 // the page to tell the cases apart: bad, outside, missing, notFile, tooBig,
-// notText, notImage.
+// notText.
 type fileRefused struct {
 	Kind    string
 	Message string
@@ -38,7 +38,6 @@ func (f fileRefused) Error() string { return f.Message }
 var refusalStatus = map[string]int{
 	"bad": http.StatusBadRequest, "outside": http.StatusForbidden, "missing": http.StatusNotFound,
 	"notFile": http.StatusUnprocessableEntity, "tooBig": http.StatusRequestEntityTooLarge, "notText": http.StatusUnsupportedMediaType,
-	"notImage": http.StatusUnsupportedMediaType,
 }
 
 // imageTypes are the images the page shows, by their names' ends. An SVG isn't one: it is text, which the page draws.
@@ -50,7 +49,8 @@ func imageType(path string) (string, bool) {
 	return t, ok
 }
 
-// isImage is whether data starts as an image of type does: the page is given an image only as what it is.
+// isImage is whether data starts as an image of type does: the page is given an image only as what it is, and a file
+// named as one that isn't is any other file (text named .png is shown as the text it is).
 func isImage(data []byte, typ string) bool {
 	return http.DetectContentType(data) == typ
 }
@@ -127,8 +127,8 @@ func openWorkspaceFile(workspace, asked string) (*os.File, string, error) {
 	return f, rel, nil
 }
 
-// readWorkspaceFile reads asked if it is a text file in the workspace, or an
-// image its name says it is (see openWorkspaceFile).
+// readWorkspaceFile reads asked if it is an image its name says it is, or a
+// text file, in the workspace (see openWorkspaceFile).
 func readWorkspaceFile(workspace, asked string) (workspaceFile, error) {
 	f, rel, err := openWorkspaceFile(workspace, asked)
 	if err != nil {
@@ -142,10 +142,7 @@ func readWorkspaceFile(workspace, asked string) (workspaceFile, error) {
 	if len(data) > maxViewedFile {
 		return workspaceFile{}, fileRefused{"tooBig", fmt.Sprintf("%s is bigger than the %d MB vibe shows", asked, maxViewedFile>>20)}
 	}
-	if typ, ok := imageType(rel); ok {
-		if !isImage(data, typ) {
-			return workspaceFile{}, fileRefused{"notImage", fmt.Sprintf("%s has the name of an image (%s) but isn't one", asked, typ)}
-		}
+	if typ, ok := imageType(rel); ok && isImage(data, typ) {
 		return workspaceFile{Path: filepath.ToSlash(rel), Image: "data:" + typ + ";base64," + base64.StdEncoding.EncodeToString(data)}, nil
 	}
 	if !utf8.Valid(data) || strings.ContainsRune(string(data), 0) {
@@ -164,8 +161,8 @@ const sniffed = 8 << 10
 // the page could show: so it offers a button only for what is there, and not
 // for every bit of code that reads like a path. Only the start of each is
 // looked at, so this is cheap, and a file that turns out not to be text
-// when read whole is still refused then. An image is one whose start is the
-// image its name says.
+// when read whole is still refused then. So is an image: one whose start is
+// the image its name says.
 func viewableFiles(workspace string, asked []string) []string {
 	if len(asked) > maxCheckedPaths {
 		asked = asked[:maxCheckedPaths]
@@ -180,11 +177,8 @@ func viewableFiles(workspace string, asked []string) []string {
 		n, _ := io.ReadFull(f, head)
 		info, statErr := f.Stat()
 		f.Close()
-		typ, image := imageType(rel)
-		shown := !strings.ContainsRune(string(head[:n]), 0)
-		if image {
-			shown = isImage(head[:n], typ)
-		}
+		typ, named := imageType(rel)
+		shown := (named && isImage(head[:n], typ)) || !strings.ContainsRune(string(head[:n]), 0)
 		if statErr == nil && info.Size() <= maxViewedFile && shown {
 			out = append(out, path)
 		}

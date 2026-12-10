@@ -734,10 +734,10 @@ test('an SVG named with a line is shown as its source, that line marked', async 
 })
 
 test('an image that cannot be shown says why, as any file does', async () => {
-  const p = await filePage('See `a.png`.', { files: { 'a.png': { status: 415, body: { error: "a.png has the name of an image (image/png) but isn't one", code: 'notImage' } } } })
+  const p = await filePage('See `a.png`.', { files: { 'a.png': { status: 413, body: { error: 'a.png is bigger than the 1 MB vibe shows', code: 'tooBig' } } } })
   try {
     await p.click(p.$('convo-log').querySelector('button.file-ref'))
-    assert.match(p.$('file-view-body').textContent, /isn't one/)
+    assert.match(p.$('file-view-body').textContent, /bigger than the 1 MB/)
     assert.equal(p.$('file-view-body').querySelector('img'), null)
   } finally { p.close() }
 })
