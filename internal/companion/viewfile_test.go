@@ -2,6 +2,7 @@ package companion
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -480,5 +481,95 @@ func TestNamesPastTheirWhileAreDropped(t *testing.T) {
 	defer s.namesSeen.mu.Unlock()
 	if _, kept := s.namesSeen.at["a.ts"]; kept {
 		t.Error("a name past its while is still kept")
+	}
+}
+
+// Enough of each kind of image for its type to be told from its bytes, with the NULs an image has.
+var imageBytes = map[string]string{
+	"a.png":  "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR",
+	"b.jpg":  "\xff\xd8\xff\xe0\x00\x10JFIF\x00",
+	"c.jpeg": "\xff\xd8\xff\xe0\x00\x10JFIF\x00",
+	"d.gif":  "GIF89a\x01\x00\x01\x00\x00",
+	"e.webp": "RIFF\x1a\x00\x00\x00WEBPVP8 \x00",
+}
+
+var imageTypesOf = map[string]string{"a.png": "image/png", "b.jpg": "image/jpeg", "c.jpeg": "image/jpeg", "d.gif": "image/gif", "e.webp": "image/webp"}
+
+func TestAnImageIsGivenAsItsBytesOfTheTypeItsNameSays(t *testing.T) {
+	ws, _ := workspaceWith(t, imageBytes)
+	for name, bytes := range imageBytes {
+		got, err := readWorkspaceFile(ws, "./"+name)
+		want := "data:" + imageTypesOf[name] + ";base64," + base64.StdEncoding.EncodeToString([]byte(bytes))
+		if err != nil || got.Image != want || got.Text != "" || got.Path != name {
+			t.Errorf("%s: got %+v, %v; want image %q", name, got, err, want)
+		}
+	}
+}
+
+// A file named as an image is shown as the image only when it is one; otherwise it is any other file: text is shown as text
+// (the conversation names it, and the user can't tell it isn't an image), anything else is refused as not text.
+func TestAFileWithAnImagesNameThatIsNotThatImageIsShownAsTextOrRefused(t *testing.T) {
+	ws, _ := workspaceWith(t, map[string]string{
+		"text.png":     "just words",
+		"gif.png":      imageBytes["d.gif"],
+		"big.png":      imageBytes["a.png"] + strings.Repeat("\x00", maxViewedImage),
+		"big-text.png": strings.Repeat("a", maxViewedFile+1),
+		"picture.svg":  "<svg xmlns='http://www.w3.org/2000/svg'/>",
+	})
+	if got, err := readWorkspaceFile(ws, "text.png"); err != nil || got.Image != "" || got.Text != "just words" {
+		t.Errorf("text.png: got %+v, %v; want its text", got, err)
+	}
+	_, err := readWorkspaceFile(ws, "gif.png")
+	refusedAs(t, err, "notText")
+	_, err = readWorkspaceFile(ws, "big.png")
+	refusedAs(t, err, "tooBig")
+	// Text keeps the text's limit, whatever it is named.
+	_, err = readWorkspaceFile(ws, "big-text.png")
+	refusedAs(t, err, "tooBig")
+	// An SVG is text: the page draws it from that.
+	if got, err := readWorkspaceFile(ws, "picture.svg"); err != nil || got.Image != "" || !strings.HasPrefix(got.Text, "<svg") {
+		t.Errorf("svg: got %+v, %v", got, err)
+	}
+}
+
+func TestImagesAndTextWithAnImagesNameAreFilesToShowButNotOtherFilesWithNULs(t *testing.T) {
+	ws, _ := workspaceWith(t, map[string]string{
+		"a.png": imageBytes["a.png"], "fake.png": "a\x00b", "gif.png": imageBytes["d.gif"], "words.png": "words",
+		"big.png": imageBytes["a.png"] + strings.Repeat("\x00", maxViewedImage), "large.png": imageBytes["a.png"] + strings.Repeat("\x00", maxViewedFile),
+		"big-text.png": strings.Repeat("a", maxViewedFile+1),
+	})
+	got := viewableFiles(ws, []string{"a.png", "fake.png", "gif.png", "words.png", "big.png", "large.png", "big-text.png"})
+	if want := []string{"a.png", "words.png", "large.png"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestTheFileCallGivesAnImageAsAnImageAndTextWithAnImagesNameAsText(t *testing.T) {
+	ws, _ := workspaceWith(t, map[string]string{"a.png": imageBytes["a.png"], "text.png": "words"})
+	s := viewServer(t, ws)
+	rec := do(t, s, req{path: "/api/workspace-file?path=a.png", headers: authed(nil)})
+	var ok struct{ Path, Text, Image string }
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &ok) != nil || !strings.HasPrefix(ok.Image, "data:image/png;base64,") || ok.Path != "a.png" {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+	rec = do(t, s, req{path: "/api/workspace-file?path=text.png", headers: authed(nil)})
+	var text struct{ Path, Text, Image string }
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &text) != nil || text.Text != "words" || text.Image != "" {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+// A picture is easily over the 1 MB text is held to (a screenshot of a large screen): pictures have their own, larger limit.
+func TestAnImageOverTheTextLimitIsShownUpToItsOwn(t *testing.T) {
+	large := imageBytes["a.png"] + strings.Repeat("\x00", maxViewedFile)
+	ws, _ := workspaceWith(t, map[string]string{"large.png": large, "huge.png": imageBytes["a.png"] + strings.Repeat("\x00", maxViewedImage)})
+	got, err := readWorkspaceFile(ws, "large.png")
+	if err != nil || got.Image != "data:image/png;base64,"+base64.StdEncoding.EncodeToString([]byte(large)) {
+		t.Errorf("large.png: %v", err)
+	}
+	_, err = readWorkspaceFile(ws, "huge.png")
+	var refused fileRefused
+	if !errors.As(err, &refused) || refused.Kind != "tooBig" || !strings.Contains(refused.Message, "10 MB") {
+		t.Errorf("huge.png: %v, want it too big, saying the picture limit", err)
 	}
 }

@@ -293,8 +293,8 @@
     for (const s of ['up', 'down', 'connecting']) link.classList.toggle(s, s === how)
     link.title = text
     link.setAttribute('aria-label', 'Power menu: ' + text)
-    $('link-text').textContent = text
-    $('power-status').textContent = 'Status: ' + (how === 'up' ? 'connected' : how === 'down' ? 'not connected — ' + text : text)
+    setText($('link-text'), text)
+    setText($('power-status'), 'Status: ' + (how === 'up' ? 'connected' : how === 'down' ? 'not connected — ' + text : text))
   }
 
   // setUpPowerMenu makes the power button open its menu, and nothing more: it
@@ -439,8 +439,8 @@
   function showPowerProgress(action, sandbox) {
     const dialog = $('power-progress')
     const ing = { stop: 'Stopping ', restart: 'Restarting ', start: 'Starting vibe for ' }[action]
-    $('power-progress-title').textContent = ing + "'" + sandbox + "'"
-    $('power-log').textContent = ''
+    setText($('power-progress-title'), ing + "'" + sandbox + "'")
+    setText($('power-log'), '')
     // Only this page's own vibe is ended by its own sandbox's stop or restart,
     // so only then does the page gone, or come back under a new boot, say how it ended.
     const own = sandbox === state.sandbox && action !== 'start'
@@ -458,7 +458,7 @@
     const buttons = (close, reload) => { closeButton.hidden = !close; reloadButton.hidden = !reload; closable = close }
     buttons(!refreshes, false)
     closeButton.textContent = 'Close'
-    $('power-end').textContent = refreshes ? 'This page will refresh by itself when vibe has restarted.' : ''
+    setText($('power-end'), refreshes ? 'This page will refresh by itself when vibe has restarted.' : '')
     dialog.oncancel = (ev) => { if (!closable) ev.preventDefault() }
     let next = 0
     let away = 0
@@ -466,7 +466,7 @@
     let asking = false
     let polls = 0
     let reloadTimer = null
-    const end = (text) => { ended = true; $('power-end').textContent = text; if (state.manage) loadManage() }
+    const end = (text) => { ended = true; setText($('power-end'), text); if (state.manage) loadManage() }
     clearInterval(power.timer)
     power.timer = setInterval(async function pollPower() {
       // One question at a time: a slow answer is not asked for again, which would add its text twice.
@@ -476,7 +476,7 @@
       polls += 1
       if (refreshes && !closable && polls >= POWER_SLOW_POLLS) {
         buttons(true, true)
-        $('power-end').textContent = "This is taking longer than expected. If this page doesn't refresh by itself, reload it. The restart carries on."
+        setText($('power-end'), "This is taking longer than expected. If this page doesn't refresh by itself, reload it. The restart carries on.")
       }
       try {
         const res = await api('/api/power/log?sandbox=' + encodeURIComponent(sandbox) + '&from=' + next)
@@ -713,7 +713,8 @@
   // host blocked after the user saw it is news again, as is one that stops
   // being blocked (it is forgotten) and is blocked again. What's blocked while
   // the Network log tab is open is being looked at. A host the user dismissed
-  // is never news again.
+  // is never news again, nor is one on vibe's list of hosts never told of, in
+  // any sandbox.
   function noteBlocked(hosts, at) {
     state.newBlocked = []
     if (!Array.isArray(hosts)) return
@@ -728,7 +729,8 @@
     }
     if (JSON.stringify(kept) !== JSON.stringify(seen)) store.set(BLOCKED_SEEN, JSON.stringify(kept))
     const dismissed = dismissedBlocked()
-    state.newBlocked = hosts.filter((h) => !dismissed.includes(h) && (!has(kept, h) || blockedSince(when(h), kept[h])))
+    const quiet = state.quietHosts || []
+    state.newBlocked = hosts.filter((h) => !dismissed.includes(h) && !quiet.includes(h) && (!has(kept, h) || blockedSince(when(h), kept[h])))
   }
 
   function dismissBlocked() {
@@ -739,15 +741,57 @@
     showAllAttention()
   }
 
+  // changeQuietHosts asks vibe to add hosts to its list of those never told of as blocked, in any sandbox, or take them off
+  // it, and has the page go by the list it answers with. A change vibe couldn't keep is said, and nothing else changes.
+  async function changeQuietHosts(change) {
+    const res = await post('/api/quiet-hosts', change)
+    if (!res.ok) {
+      toast("vibe couldn't change the hosts never to tell you of: " + (res.body.error || 'error ' + res.status), true)
+      return false
+    }
+    state.quietHosts = res.body.quietHosts || []
+    noteBlocked(state.blockedHosts, state.blockedAt)
+    showAllAttention()
+    renderLog()
+    return true
+  }
+
+  async function neverTellBlocked() {
+    const hosts = state.newBlocked || []
+    if (!hosts.length) return
+    if (await changeQuietHosts({ add: hosts })) {
+      toast((hosts.length === 1 ? hosts[0] + ' is' : hosts.length + ' hosts are') + " still blocked, but you won't be told of " +
+        (hosts.length === 1 ? 'it' : 'them') + ' again in any sandbox. The Network log tab lists ' + (hosts.length === 1 ? 'it' : 'them') +
+        ', with Tell me again.')
+    }
+  }
+
+  function setUpBlockedMenu() {
+    const button = $('convo-blocked-more')
+    const menu = $('convo-blocked-menu')
+    const close = () => { menu.hidden = true; button.setAttribute('aria-expanded', 'false') }
+    button.addEventListener('click', () => {
+      if (!menu.hidden) { close(); return }
+      menu.hidden = false
+      button.setAttribute('aria-expanded', 'true')
+      $('convo-blocked-never').focus()
+    })
+    $('convo-blocked-never').addEventListener('click', () => { close(); return neverTellBlocked() })
+    menu.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); close(); button.focus() } })
+    document.addEventListener('pointerdown', (ev) => { if (!menu.hidden && !ev.target.closest('#convo-blocked .split-wrap')) close() })
+  }
+
   // The conversation says too that hosts are newly blocked, as it is there the agent will have said it
   // couldn't get somewhere, and the Network log tab is where to let it.
   function renderBlockedNotice() {
     const hosts = state.newBlocked || []
     $('convo-blocked').hidden = hosts.length === 0
+    $('convo-blocked-more').hidden = !state.quietHosts
     if (!hosts.length) return
     const named = hosts.slice(0, 3).join(', ') + (hosts.length > 3 ? ' and ' + (hosts.length - 3) + ' more' : '')
-    $('convo-blocked-text').textContent = (hosts.length === 1 ? '1 host the sandbox tried to reach is blocked: ' : hosts.length + ' hosts the sandbox tried to reach are blocked: ') +
-      named + '. You can unblock ' + (hosts.length === 1 ? 'it' : 'them') + ' in the Network log tab.'
+    setText($('convo-blocked-text'), (hosts.length === 1 ? '1 host the sandbox tried to reach is blocked: ' : hosts.length + ' hosts the sandbox tried to reach are blocked: ') +
+      named + '. You can unblock ' + (hosts.length === 1 ? 'it' : 'them') + ' in the Network log tab.' +
+      (state.quietHostsError ? ' (The hosts you said never to be told of are told of all the same: ' + state.quietHostsError + ')' : ''))
   }
 
   // withBlockedNews is attention with the Network log tab's, when hosts are
@@ -828,11 +872,11 @@
     $('offline').hidden = !shown
     showTypingGoesToPrompt()
     // What it says depends on whether the user stopped vibe from here, which may be known only after it went.
-    $('offline-dismiss').textContent = offline.stoppedHere ? 'Close this tab' : 'Dismiss until it reconnects'
+    setText($('offline-dismiss'), offline.stoppedHere ? 'Close this tab' : 'Dismiss until it reconnects')
     if (offline.down) {
-      $('offline-text').textContent = offline.stoppedHere
+      setText($('offline-text'), offline.stoppedHere
         ? 'You stopped vibe from this page. You can close this tab; run vibe again to come back.'
-        : offlineText()
+        : offlineText())
     }
     for (const sel of BEHIND_GLASS) {
       const node = document.querySelector(sel)
@@ -996,7 +1040,7 @@
     const said = JSON.stringify([folder, git, pr])
     if (said === whereShown) return
     whereShown = said
-    $('folder').textContent = folder
+    setText($('folder'), folder)
     $('folder-part').hidden = !folder
     // Only a pull request's address on GitHub is linked: it is what gh said, and becomes a link.
     const linked = !!git && !!pr && /^https:\/\/github\.com\/[\w-]+\/[\w.-]+\/pull\/\d+$/.test(pr.url || '')
@@ -1012,7 +1056,7 @@
       if (status) dot.setAttribute('aria-label', said)
       else dot.removeAttribute('aria-label')
       $('pr').href = pr.url
-      $('pr').textContent = 'PR #' + pr.number
+      setText($('pr'), 'PR #' + pr.number)
       $('pr').title = 'Pull request #' + pr.number + (pr.draft ? ' (draft)' : '') + ', open for this branch' + (said ? '. ' + said : '') + '. Open it on GitHub.'
     }
     const box = $('git')
@@ -1053,7 +1097,7 @@
       // A try to wake the sandbox found sbx signed out (the page coming back into view asks for one): the card and the banner
       // find out, as for a failed turn, and not more often than that.
       if (res.body.sbxSignedOut && state.signin && Date.now() - signInShown.lastCheck > SIGNIN_RECHECK_MS) loadSignIn()
-      $('sandbox').textContent = state.sandbox || 'all profiles and sandboxes'
+      setText($('sandbox'), state.sandbox || 'all profiles and sandboxes')
       renderWhere(res.body.folder || '', res.body.git || null, res.body.branchPullRequest || null)
       setRepoWeb(res.body.git)
       setReviewThreads(res.body.reviewThreads, !!res.body.reviewClosed)
@@ -1118,6 +1162,8 @@
       renderStaleWaiting(res.body.packagesStale || 0, res.body.packagesStaleProjects || [], true)
       state.blockedHosts = res.body.blockedHosts
       state.blockedAt = res.body.blockedAt
+      state.quietHosts = Array.isArray(res.body.quietHosts) ? res.body.quietHosts : null
+      state.quietHostsError = res.body.quietHostsError || ''
       noteBlocked(state.blockedHosts, state.blockedAt)
       refreshLogForNewBlocks()
       state.reviewAt = res.body.review ? res.body.reviewAt || '' : ''
@@ -1171,8 +1217,8 @@
       if (dialog.open) dialog.close()
       return
     }
-    $('git-author-shown').textContent = g.shown || ''
-    $('git-author-push').textContent = g.push || ''
+    setText($('git-author-shown'), g.shown || '')
+    setText($('git-author-push'), g.push || '')
     if (!dialog.open) dialog.showModal()
   }
 
@@ -1194,12 +1240,12 @@
         toast(res.body.error || 'That is no longer being asked.', true)
         await loadState()
       } else {
-        $('git-author-problem').textContent = (res.body && res.body.error) || 'That could not be done.'
+        setText($('git-author-problem'), (res.body && res.body.error) || 'That could not be done.')
         $('git-author-problem').hidden = false
       }
     } catch (e) {
       reached(false)
-      $('git-author-problem').textContent = 'Could not reach vibe.'
+      setText($('git-author-problem'), 'Could not reach vibe.')
       $('git-author-problem').hidden = false
     } finally {
       gitAuthor.sending = false
@@ -1342,6 +1388,8 @@
     if (tab === 'admin' && state.signin) loadSignIn()
     if (tab === 'admin' && state.themes) loadTheme()
     if (tab === 'admin' && state.permissionModeChoice) loadPermissionMode()
+    // The folders' branches are read again on coming to the tab: they change as you work, and aren't read on its poll.
+    if (tab === 'manage') manageView.branchesFor = null
     if (tab === 'review') reviewSeen()
     // A comment asked for, not yet gone to, isn't gone to once you're elsewhere.
     else reviewView.goTo = null
@@ -1362,8 +1410,13 @@
 
   // setText gives node the text, but only when it isn't already so: setting textContent replaces the text node even with the
   // same words, and a poll does that every couple of seconds, which clears the selection of anyone copying the text.
+  // Only the very text it would make is left alone: an element holding other nodes (a line of the log, an icon) is
+  // written, as textContent would, even when their words are the same.
   function setText(node, text) {
-    if (node.textContent !== String(text)) node.textContent = text
+    const want = text == null ? '' : String(text)
+    const kids = node.childNodes
+    const same = want === '' ? kids.length === 0 : kids.length === 1 && kids[0].nodeType === Node.TEXT_NODE && kids[0].data === want
+    if (!same) node.textContent = want
   }
 
   // drawnKeys is what each node drawnAs holds the drawing of.
@@ -1408,7 +1461,8 @@
     const entries = data.entries || []
     // Drawn again only when something it shows has changed: polls bring the same log most of the time, and drawing it afresh
     // clears the selection of anyone copying a host from it.
-    const drawnFor = JSON.stringify([entries, state.filter, state.search, Array.from(state.open).sort(), Array.from(state.updating.keys()).sort()])
+    const quiet = state.quietHosts || []
+    const drawnFor = JSON.stringify([entries, state.filter, state.search, Array.from(state.open).sort(), Array.from(state.updating.keys()).sort(), quiet])
     const logBody = $('log-table').tBodies[0]
     if (drawnKeys.get(logBody) === drawnFor) return
     drawnKeys.set(logBody, drawnFor)
@@ -1444,11 +1498,16 @@
       const waiting = !e.superseded && state.updating.has(e.host)
       const row = el('tr', { class: 'entry' + (e.superseded ? ' superseded' : ''), tabindex: '0', 'aria-expanded': String(state.open.has(key)) },
         el('td', { class: 'when', text: when(e.lastSeen) }),
-        el('td', { class: 'host', text: e.host }),
+        el('td', { class: 'host' }, e.host, quiet.includes(e.host)
+          ? el('span', { class: 'quiet-tag muted', text: 'not told of', title: "You said never to be told this host is blocked, in any sandbox: it is blocked all the same" })
+          : null),
         el('td', { class: 'num', text: String(e.hits || '') }),
         el('td', {}, waiting ? updatingCell() : statusCell(e.decision, e.superseded)),
         el('td', { class: 'mono', text: e.rule || '' }),
-        el('td', {}, e.superseded ? null : ((act) => { if (act && waiting) act.disabled = true; return act })(actionFor(e))))
+        el('td', { class: 'actions' }, e.superseded ? null : ((act) => { if (act && waiting) act.disabled = true; return act })(actionFor(e)),
+          quiet.includes(e.host) ? el('button', { type: 'button', class: 'small ghost', text: 'Tell me again',
+            title: 'Tell me again when this host is blocked, in every sandbox',
+            onclick: () => changeQuietHosts({ remove: [e.host] }) }) : null))
       const toggle = () => {
         if (state.open.has(key)) state.open.delete(key); else state.open.add(key)
         renderLog()
@@ -1692,14 +1751,14 @@
 
   function confirmThen(opts) {
     const dialog = $('confirm')
-    $('confirm-title').textContent = opts.title
-    $('confirm-text').textContent = opts.text
+    setText($('confirm-title'), opts.title)
+    setText($('confirm-text'), opts.text)
     const list = opts.list || []
     $('confirm-list').hidden = !list.length
     $('confirm-list').replaceChildren(...list.map((line) => el('li', { text: line })))
-    $('confirm-command-note').textContent = opts.commandNote == null ? 'This runs, on your machine:' : opts.commandNote
+    setText($('confirm-command-note'), opts.commandNote == null ? 'This runs, on your machine:' : opts.commandNote)
     $('confirm-command-note').hidden = opts.commandNote === ''
-    $('confirm-command').textContent = opts.command
+    setText($('confirm-command'), opts.command)
     $('confirm-command').hidden = !opts.command
     // safe: what it confirms is destructive, so Cancel is the obvious
     // choice: on the right, focused, and the one that looks like the action.
@@ -1864,7 +1923,7 @@
   // thread waits on you, so it is seen without the pane being open.
   function drawCommentsPane() {
     const rv = reviewView.review
-    $('review-comments-count').textContent = String(rv ? rv.threads.length : 0)
+    setText($('review-comments-count'), String(rv ? rv.threads.length : 0))
     const waiting = rv ? rv.threads.filter(awaitingYou).length : 0
     const opener = $('review-comments-open')
     opener.classList.toggle('awaiting', waiting > 0)
@@ -1960,6 +2019,16 @@
     document.addEventListener('keydown', (ev) => {
       if (ev.key === 'Escape' && reviewView.pane.open && !typingInto(ev.target)) openCommentsPane(false)
     })
+    // A click outside the pane closes it, but not one pressed down inside it and let go outside (selecting a card's words), nor
+    // one on its button, which toggles it itself. Caught on the way down, before a click's own handler can redraw what it hit.
+    const ownsIt = (node) => pane.contains(node) || $('review-comments-open').contains(node)
+    let pressedInside = false
+    document.addEventListener('pointerdown', (ev) => { pressedInside = ownsIt(ev.target) }, true)
+    document.addEventListener('click', (ev) => {
+      const fromInside = pressedInside
+      pressedInside = false
+      if (reviewView.pane.open && !fromInside && !ownsIt(ev.target)) openCommentsPane(false)
+    }, true)
   }
 
   // REVIEW_ORDER keeps, per browser, the order the comment arrows go in.
@@ -2015,6 +2084,9 @@
     current: null, fileSteering: false,
     // shown is the lines on the page, by "path|side": line number to text.
     shown: new Map(),
+    // near is the files whose lines are drawn as they come near the screen (see fileCard's lazy body), by path; bodyHeights
+    // is how tall each one's lines were when last drawn, by "path|layout", to hold their place once they're dropped.
+    near: new Set(), bodyHeights: new Map(),
     // order is the order the comment arrows go in: 'path', as the files
     // are shown, or 'reading', by the agent's steps.
     order: store.get(REVIEW_ORDER) === 'reading' ? 'reading' : 'path',
@@ -2506,9 +2578,9 @@
     const at = cards.findIndex((c) => c.dataset.path === reviewView.current)
     const filtering = !!reviewView.filter.trim()
     const viewed = (reviewView.files || []).filter((f) => viewedState(f) === 'viewed').length
-    $('review-tree-count').textContent = !total ? ''
+    setText($('review-tree-count'), !total ? ''
       : (at >= 0 ? (at + 1) + '/' : '') + (filtering ? cards.length + ' of ' + total : total) + (total === 1 ? ' file' : ' files') +
-        (viewed ? ' · ' + viewed + '/' + total + ' viewed' : '')
+        (viewed ? ' · ' + viewed + '/' + total + ' viewed' : ''))
     const path = reviewView.current
     if (!path) return
     const rows = Array.from(tree.querySelectorAll('[data-path]'))
@@ -2563,7 +2635,16 @@
     const file = card.closest('.review-file')
     const head = file && file.querySelector(':scope > header')
     if (head) file.style.setProperty('--review-file-head-h', head.getBoundingClientRect().height + 'px')
-    card.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    scrollReviewTo(card)
+  }
+
+  // scrollReviewTo jumps the diff to el, never scrolling smoothly: a smooth scroll is aimed where el is as it sets out, and
+  // the files whose lines are drawn on its way (watchNear) can be taller than their place was guessed to be (long lines
+  // wrap), moving el on: one far down was missed by thousands of pixels, and one a screen or two down by the height of a
+  // file whose lines wrap. Jumped to, only the files near el are drawn, and the browser's scroll anchoring keeps el where
+  // it landed as those above it grow.
+  function scrollReviewTo(el) {
+    el.scrollIntoView({ behavior: 'instant', block: 'start' })
   }
 
   // setCommentOrder sets the order the comment arrows go in, 'path' or
@@ -2691,7 +2772,7 @@
     reviewView.at = Math.min(reviewView.at, Math.max(0, shown - 1))
     // How many are left to deal with, not where the page is among them: that followed the scroll, so it was often a guess, and
     // "3/4" read as how many were unresolved (the user's call). The arrows still step on from where the page is.
-    $('review-count').textContent = !all ? 'no comments yet' : !open ? 'no unresolved comments' : open + ' unresolved' + (hiddenNote ? ' (' + hiddenNote + ')' : '')
+    setText($('review-count'), !all ? 'no comments yet' : !open ? 'no unresolved comments' : open + ' unresolved' + (hiddenNote ? ' (' + hiddenNote + ')' : ''))
     $('review-order').title = (all ? open + ' unresolved of ' + plural(all, 'comment') + '. ' : '') +
       (reviewView.order === 'reading' ? "The arrows go in the agent's reading order" : 'The arrows go in path order, as the tree') + ': click to change.'
     $('review-prev-comment').disabled = !shown
@@ -2775,7 +2856,7 @@
   // fragment is the page's token.
   function scrollToFile(index) {
     const card = $('review-file-' + index)
-    if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    if (card) scrollReviewTo(card)
   }
 
   // The tree's width, kept for this browser: dragged, or nudged with the
@@ -2844,7 +2925,7 @@
   // agent with the next message: the clipboard page can't be seen here.
   function showPastes(n) {
     $('review-pastes').hidden = !n
-    $('review-pastes').textContent = plural(n, 'paste') + ' to send'
+    setText($('review-pastes'), plural(n, 'paste') + ' to send')
   }
 
   // reviewPaste sends what's pasted on the Review tab that isn't text (an
@@ -2918,7 +2999,7 @@
   }
 
   function showReviewLayout() {
-    $('review-layout').textContent = reviewView.layout === 'split' ? 'One column' : 'Side by side'
+    setText($('review-layout'), reviewView.layout === 'split' ? 'One column' : 'Side by side')
     $('review-layout').title = reviewView.layout === 'split' ? 'Show each file as one column, old and new lines in turn' : 'Show the old and new lines side by side'
   }
   const R = window.vibeReview
@@ -3073,7 +3154,7 @@
   function drawStart(rv) {
     $('review-closed').hidden = !rv.closed
     // A reason that is already the whole sentence (a branch switch's) is shown as it is.
-    $('review-closed').textContent = !rv.closed ? '' : rv.closed.startsWith('The last review was closed') ? rv.closed : 'The last review was closed. ' + rv.closed
+    setText($('review-closed'), !rv.closed ? '' : rv.closed.startsWith('The last review was closed') ? rv.closed : 'The last review was closed. ' + rv.closed)
     // A dropped review left nothing behind to reopen.
     const reopenable = !!rv.closed && (rv.threads.length > 0 || (!!rv.started && !String(rv.started).startsWith('0001-')))
     $('review-reopen').hidden = !reopenable
@@ -3153,7 +3234,7 @@
   // start afresh; "" hides it.
   function showBroken(why) {
     $('review-broken').hidden = !why
-    $('review-broken-why').textContent = why
+    setText($('review-broken-why'), why)
     if (why) $('review-wait').hidden = true
   }
 
@@ -3192,8 +3273,8 @@
     $('review-actions').hidden = true
     $('review-comments-open').hidden = true
     $('review-state').hidden = true
-    $('review-title').textContent = 'Review'
-    $('review-note').textContent = ''
+    setText($('review-title'), 'Review')
+    setText($('review-note'), '')
     $('review-note').title = ''
     $('review-wait').hidden = false
   }
@@ -3386,7 +3467,7 @@
     const stillWriting = rv.state === 'in progress'
     const answering = convo.running
     $('review-submit').disabled = !unsent || !state.conversation || stillWriting || answering
-    $('review-submit').textContent = unsent ? 'Submit ' + unsent + ' to agent' : 'Submit to agent'
+    setText($('review-submit'), unsent ? 'Submit ' + unsent + ' to agent' : 'Submit to agent')
     $('review-submit').title = !state.conversation ? "This sandbox's agent can't be talked to from the page"
       : stillWriting ? 'The agent is still writing this review: submit your comments once it has finished'
       : answering && unsent ? 'The agent is answering: your ' + plural(unsent, 'comment') + (unsent === 1 ? ' is' : ' are') + ' kept, to submit once it has finished'
@@ -3405,7 +3486,7 @@
     }
     const focused = focusedBox()
     // The cards drawn last go: so does watching them.
-    if (colourWatch) colourWatch.disconnect()
+    if (nearWatch) nearWatch.disconnect()
     const on = reviewIsOn(rv)
     $('review-start').hidden = on
     $('review-body').hidden = !on
@@ -3414,22 +3495,22 @@
     $('review-wait').hidden = reviewView.files !== null || !on
     if (!on) drawStart(rv)
     // What it is of comes straight after "Review", the agent's note after it: a long note can't push the first out of sight.
-    $('review-title').textContent = on ? 'Review of ' + reviewWhat(rv) + (rv.note ? ':' : '') : 'Review'
-    $('review-note').textContent = on ? rv.note || '' : ''
+    setText($('review-title'), on ? 'Review of ' + reviewWhat(rv) + (rv.note ? ':' : '') : 'Review')
+    setText($('review-note'), on ? rv.note || '' : '')
     $('review-note').title = on ? rv.note || '' : ''
     $('review-state').hidden = !on || !rv.state
     // In progress and left alone by the agent for a while, with no turn running: said as it is, without claiming it stopped, which
     // vibe can't know (it may be writing from a terminal session).
-    $('review-state').textContent = rv.state === 'in progress'
+    setText($('review-state'), rv.state === 'in progress'
       ? (on && reviewView.quietMinutes
         ? 'no word from the agent for ' + reviewView.quietMinutes + ' minutes: it may have stopped, or be working where vibe can\'t see'
         : 'the agent is still reviewing: wait for it to finish')
-      : rv.state || ''
+      : rv.state || '')
     $('review-state').classList.toggle('reviewing', on && rv.state === 'in progress')
     if (on) announceReview(rv)
     drawSubmit(rv)
     $('review-error').hidden = !reviewView.diffError
-    $('review-error').textContent = reviewView.diffError
+    setText($('review-error'), reviewView.diffError)
     const problems = on ? rv.problems || [] : []
     $('review-problems').hidden = !problems.length
     $('review-problems').replaceChildren(...problems.map((p) => el('li', { text: "The agent's request failed: " + p })))
@@ -3449,13 +3530,14 @@
     reviewView.drawn = { files, ordered, placed, threads }
 
     $('review-files').replaceChildren(...(files.length || reviewView.files === null ? [] : [el('p', { class: 'muted', text: 'Nothing to review: no changes.' })]),
-      ...ordered.map((o) => foldIfViewed(o.file, fileCard(o.file, o.stop, o.step, files.indexOf(o.file), placed, threads))))
+      ...ordered.map((o) => watchNear(o.file, foldIfViewed(o.file, fileCard(o.file, o.stop, o.step, files.indexOf(o.file), placed, threads)))))
     drawTree()
     drawCommentsPane()
     // The box that had focus, drawn afresh, keeps it.
     const again = focused && $('panel-review').querySelector(focused)
     if (again) again.focus({ preventScroll: true })
     goToWanted()
+    reviewFindAgainSoon(true)
   }
 
   // commentsDigestFor is a short digest of file f's comments now (see review.js's commentsDigest): part of what
@@ -3583,39 +3665,109 @@
     }
   })
 
-  // redrawCard draws file f's card afresh, alone, as its colours come: a
-  // whole redraw for each would take time growing with the square of the
-  // review's size. Where the card can't be (a reply being written in it, the
-  // files drawn since from another diff), the whole review is, as before.
+  // redrawCard draws file f's card afresh, alone, as its colours or its lines
+  // come: a whole redraw for each would take time growing with the square of
+  // the review's size. Its insides are drawn afresh, in the same element: a
+  // smooth scroll on its way to the card (from the tree, say) is dropped by the
+  // browser if the card it was going to leaves the page. Its boxes' drafts are
+  // kept, and the one with focus keeps it, as drawReview does. Where the card
+  // can't be (something being typed in it, the files drawn since from another
+  // diff), the whole review is, as before: drawReview waits for the typing to
+  // end.
   function redrawCard(f) {
     const d = reviewView.drawn
     const o = d && d.files === reviewView.files ? d.ordered.find((x) => x.file === f) : null
     const old = o && Array.from($('review-files').querySelectorAll('.review-file')).find((c) => c.dataset.path === f.path)
     if (old && selectionTouches(old)) { cardsAfterSelection.add(f); return }
-    if (!old || old.querySelector('textarea')) { reviewView.key = null; drawReview(); return }
-    if (colourWatch) colourWatch.unobserve(old)
-    old.replaceWith(foldIfViewed(f, fileCard(f, o.stop, o.step, d.files.indexOf(f), d.placed, d.threads)))
+    if (!old || (typingInABox() && old.contains(document.activeElement))) { reviewView.key = null; drawReview(); return }
+    for (const box of old.querySelectorAll('textarea[data-thread]')) {
+      if (box.value.trim()) reviewView.drafts.set(box.dataset.thread, box.value)
+    }
+    const focused = old.contains(document.activeElement) ? focusedBox() : null
+    const card = foldIfViewed(f, fileCard(f, o.stop, o.step, d.files.indexOf(f), d.placed, d.threads))
+    old.className = card.className
+    old.replaceChildren(...card.childNodes)
+    const again = focused && old.querySelector(focused)
+    if (again) again.focus({ preventScroll: true })
+    reviewFindAgainSoon(false)
   }
 
-  // colourWhenNear asks for file f's colours once its card is near the
-  // screen (all at once where the browser can't tell): a big review's
-  // files aren't all coloured up front.
-  let colourWatch = null
-  function colourWhenNear(f, card) {
-    if (colourSides(f).every(({ side }) => reviewView.colours.has(f.path + '|' + side))) return
-    if (!window.IntersectionObserver) { fetchColours(f); return }
-    if (!colourWatch) {
-      colourWatch = new IntersectionObserver((entries) => {
+  // watchNear watches file f's card for coming near the screen, and going away from it: near, its colours are asked for
+  // (all at once where the browser can't tell) and its lines drawn; away, colours still on their way are given up, and its
+  // lines dropped. A big review's files aren't all coloured up front, nor all drawn: the time to show the tab, and to lay it
+  // out again, grew with every line of every file.
+  let nearWatch = null
+  function watchNear(f, card) {
+    if (!window.IntersectionObserver) { fetchColours(f); return card }
+    if (!nearWatch) {
+      nearWatch = new IntersectionObserver((entries) => {
         for (const e of entries) {
           const file = (reviewView.files || []).find((x) => x.path === e.target.dataset.path)
           if (!file) continue
-          if (e.isIntersecting) fetchColours(file)
-          else abandonColours(file)
+          if (e.isIntersecting) {
+            fetchColours(file)
+            if (e.target.querySelector(':scope > .review-lazy') && !e.target.classList.contains('viewed')) drawLines(file, e.target)
+          } else {
+            abandonColours(file)
+            dropLines(file, e.target)
+          }
         }
-      }, { rootMargin: '800px 0px' })
+      // The panel is what scrolls: against the window, the margin would be clipped away by it.
+      }, { root: $('panel-review'), rootMargin: '800px 0px' })
     }
-    colourWatch.observe(card)
+    nearWatch.observe(card)
+    return card
   }
+
+  // drawLines draws file f's lines, its card having come near the screen.
+  function drawLines(f, card) {
+    reviewView.near.add(f.path)
+    swapLines(f, card)
+  }
+
+  // swapLines puts file f's lines, or their place, in its card, as they are to be now, leaving the rest of the card be (a card
+  // drawn afresh whole would take away what is being read when it is the one at the top). What is on the screen is kept still:
+  // a card wholly above it that grows or shrinks moves the scroll by as much. Not left to the browser's scroll anchoring, which
+  // let a file just above a comment jumped to, its long lines wrapping far taller than reckoned, push the comment off the
+  // screen (Firefox), and which Safari hasn't got.
+  function swapLines(f, card) {
+    const d = reviewView.drawn
+    const o = d && d.files === reviewView.files ? d.ordered.find((x) => x.file === f) : null
+    const lines = (c) => c.querySelector(':scope > .review-lazy, :scope > table.review-lines')
+    const now = lines(card)
+    const next = o && lines(fileCard(f, o.stop, o.step, d.files.indexOf(f), d.placed, d.threads))
+    const panel = $('panel-review')
+    const above = card.getBoundingClientRect().bottom <= reviewReadingTop()
+    const was = card.offsetHeight
+    if (now && next) now.replaceWith(next)
+    else redrawCard(f)
+    if (above) panel.scrollTop += card.offsetHeight - was
+    reviewFindAgainSoon(false)
+  }
+
+  // reviewReadingTop is where what is read on the Review tab starts, on the screen: the bottom of its bar, pinned over the top.
+  function reviewReadingTop() {
+    return $('panel-review').querySelector(':scope > .bar').getBoundingClientRect().bottom
+  }
+
+  // dropLines takes file f's lines off the page, its card gone well away from the screen, leaving their height in their
+  // place. Not while there is a selection or focus in them, which would go with them.
+  function dropLines(f, card) {
+    if (!reviewView.near.has(f.path)) return
+    const table = card.querySelector(':scope > table.review-lines')
+    // Not shown (another tab, or folded as viewed), every card is away, and its lines measure nothing.
+    if (!table || !table.offsetHeight || selectionTouches(card) || card.contains(document.activeElement)) return
+    reviewView.bodyHeights.set(f.path + '|' + reviewView.layout, table.offsetHeight)
+    reviewView.near.delete(f.path)
+    swapLines(f, card)
+  }
+
+  // How tall the rows of a diff are (app.css: .review-lines' line-height, the padding of tr.hunk's cells, and the gap
+  // buttons' line-height and padding, stacked): what a file's lines are reckoned to take before they have been drawn.
+  const REVIEW_ROW_PX = 20
+  const REVIEW_HUNK_PX = 28
+  const REVIEW_GAP_BUTTON_PX = 18
+  const REVIEW_HUNK_PAD_PX = 8
 
   // codeCell is a line's code, coloured when its side's colouring has the
   // line as it reads (lineRuns), else plain.
@@ -3680,7 +3832,6 @@
       stop ? el('span', { class: 'review-stop', text: said, title: said }) : null,
       diffStat(f), viewedTick(f))
     const card = el('section', { class: 'review-file', id: 'review-file-' + index, 'data-path': f.path }, head)
-    colourWhenNear(f, card)
     if (stop && stop.body) card.append(el('div', { class: 'note' }, markdown(stop.body)))
     // The lines the diff leaves out can be opened, as on GitHub, for a file
     // that's in it on both sides: an added or deleted one is shown whole.
@@ -3775,6 +3926,29 @@
       rows.push(...v.up.flatMap((n) => contextRows(n, g.offset)))
       return rows
     }
+    // gapHeight is how tall gapRows(g, end, header) draws, without drawing it.
+    const gapHeight = (g, end, header) => {
+      if (!expandable) return header === null ? 0 : REVIEW_HUNK_PX
+      const v = R.gapView(g, opened[g.index] || { down: 0, up: 0 }, end)
+      let px = (v.down.filter((n) => !lines || n <= lines.length).length + v.up.length) * REVIEW_ROW_PX
+      if (v.hidden !== 0 && !(end === 'last' && lines && v.hidden === null)) {
+        px += Math.max(header ? REVIEW_HUNK_PX : 0, REVIEW_HUNK_PAD_PX + v.buttons.length * REVIEW_GAP_BUTTON_PX)
+      }
+      return px
+    }
+    // linesHeight is how tall fill draws the lines, without drawing them: as they were last drawn, or reckoned from their
+    // rows, which is short by however much long lines wrap.
+    const linesHeight = () => {
+      const was = reviewView.bodyHeights.get(f.path + '|' + reviewView.layout)
+      if (was !== undefined) return was
+      let px = 0
+      ;(f.hunks || []).forEach((h, hi) => {
+        px += gapHeight(fileGaps[hi], hi === 0 ? 'first' : '', 'header')
+        px += (split ? R.sideBySide(h).length : h.lines.length) * REVIEW_ROW_PX
+      })
+      if (expandable && f.hunks && f.hunks.length) px += gapHeight(fileGaps[f.hunks.length], 'last', null)
+      return px
+    }
     const fill = () => {
       const rows = []
       ;(f.hunks || []).forEach((h, hi) => {
@@ -3830,9 +4004,16 @@
     // A file with comments is never folded: they'd be hidden; nor one with
     // a comment being written on it, nor one the user asked to see.
     const writingHere = reviewView.composer && reviewView.composer.path === f.path
-    if (total > REVIEW_FOLD_LINES && !Object.keys(after).length && !Object.keys(gapped.after).length && !writingHere && !reviewView.unfolded.has(f.path)) {
+    const commented = Object.keys(after).length || Object.keys(gapped.after).length
+    if (total > REVIEW_FOLD_LINES && !commented && !writingHere && !reviewView.unfolded.has(f.path)) {
       card.append(el('p', { class: 'note' }, el('button', { type: 'button', class: 'ghost',
         text: 'Show ' + total + ' lines', onclick: (ev) => { reviewView.unfolded.add(f.path); ev.target.parentNode.replaceWith(table); fill() } })))
+    } else if (window.IntersectionObserver && !commented && !writingHere && !reviewView.near.has(f.path)) {
+      // Drawn once near the screen (watchNear). A file with comments is drawn at once: the comment arrows, and the
+      // comments pane, go to its threads' cards.
+      const lazy = el('div', { class: 'review-lazy', 'aria-busy': 'true' })
+      lazy.style.height = linesHeight() + 'px'
+      card.append(lazy)
     } else {
       fill()
       card.append(table)
@@ -3903,7 +4084,10 @@
       const edited = !!(c.was && c.was.length)
       const unsent = yours && !c.sent
       const editing = yours && reviewView.editing && reviewView.editing.thread === t.id && reviewView.editing.at === c.at
-      const head = el('div', {}, el('span', { class: 'who', text: c.author === 'agent' ? 'Agent' : 'You' }), stamp(c.at),
+      // A comment copies as the Markdown it was written in, to pass a finding on: its lists and code as they were.
+      const copy = editing ? null : el('button', { type: 'button', class: 'copy-message small ghost', title: 'Copy this comment as Markdown',
+        'aria-label': 'Copy this comment as Markdown', onclick: () => copyText(c.body) }, copyIcon())
+      const head = el('div', {}, el('span', { class: 'who', text: c.author === 'agent' ? 'Agent' : 'You' }), stamp(c.at), copy,
         edited ? el('button', { type: 'button', class: 'ghost review-edited', text: 'edited', 'aria-expanded': String(reviewView.earlier.has(c.at)),
           title: 'Show what it said before', onclick: () => { toggle(reviewView.earlier, c.at); redrawReview() } }) : null,
         unsent ? el('span', { class: 'review-unsent', text: edited ? 'edit not sent yet' : 'not sent yet' }) : null,
@@ -4033,8 +4217,8 @@
     const box = $('usage')
     box.classList.remove('stale', 'off')
     if (b.state !== 'ok') {
-      $('usage-cpu-label').textContent = 'CPU'
-      $('usage-mem-label').textContent = 'MEM'
+      setText($('usage-cpu-label'), 'CPU')
+      setText($('usage-mem-label'), 'MEM')
       meter('cpu', null, '')
       meter('mem', null, '')
       if (b.state === 'stopped') { box.classList.add('off'); box.title = 'The sandbox is stopped: there is nothing to measure.' }
@@ -4044,8 +4228,8 @@
     }
     const cores = b.coresSetting || b.cores
     const coresText = cores + (cores === 1 ? ' core' : ' cores')
-    $('usage-cpu-label').textContent = 'CPU (' + coresText + ')'
-    $('usage-mem-label').textContent = 'MEM (' + (b.memSetting || gib(b.memTotal) + ' GiB') + ')'
+    setText($('usage-cpu-label'), 'CPU (' + coresText + ')')
+    setText($('usage-mem-label'), 'MEM (' + (b.memSetting || gib(b.memTotal) + ' GiB') + ')')
     const memPct = b.memTotal ? (b.memUsed / b.memTotal) * 100 : null
     const cpuPct = b.cpu === null || b.cpu === undefined ? null : b.cpu
     meter('cpu', cpuPct, 'of the CPU in use')
@@ -4163,7 +4347,7 @@
   function renderSignInNotice(parts) {
     const text = signInNoticeText(parts)
     $('convo-signin').hidden = !text
-    $('convo-signin-text').textContent = text
+    setText($('convo-signin-text'), text)
   }
 
   // signInNoticeText is what the Conversation tab says of the sign-ins, '' when nothing is known to be wrong.
@@ -4337,7 +4521,7 @@
 
   async function restartForSignIn(how) {
     const body = {}
-    for (const k of ['signedIn', 'rebuild', 'anyway']) if (how[k]) body[k] = true
+    for (const k of ['signedIn', 'rebuild', 'anyway', 'again']) if (how[k]) body[k] = true
     let res
     try {
       // The host reads the sandbox's credential mode first, which is an sbx call: given time, as sbx can be slow.
@@ -4374,6 +4558,18 @@
         '. Once it answers again, the Admin tab says what state the sandbox is in, and Check now tries the agent.')
       return
     }
+    if (job && job.error && !job.cancelled && what === 'rebuild' && (job.gone || job.unknown)) {
+      const status = $('signin-status')
+      if (!job.gone && !job.again) status.replaceChildren(el('span', { text: 'The rebuild failed: ' + job.error + '. ' + SBX_UNKNOWN + " The Admin tab's Last action offers Try again once sbx answers and says there is none." }))
+      else if (job.again) status.replaceChildren(el('span', { text: 'The rebuild failed again: ' + job.error + '. ' + lookFurther("the Admin tab's Last action") + ' Rebuild… on the Admin tab tries once more.' }))
+      else {
+        status.replaceChildren(el('span', { text: 'The rebuild failed: ' + job.error + '. ' + NONE_NOW }),
+          offerBar(el('button', { type: 'button', text: 'Try again', onclick: () => restartForSignIn(Object.assign({}, how, { rebuild: true, anyway: true, again: true })) })))
+      }
+      status.hidden = false
+      offeringBelowTheCard()
+      return
+    }
     if (job && (job.error || job.cancelled)) {
       signInProblem('The ' + what + (job.cancelled ? ' was cancelled' : ' failed: ' + job.error) + '. The Admin tab says what state the sandbox is in.')
       return
@@ -4404,6 +4600,20 @@
     }
   }
 
+  // What is said of a rebuild that failed leaving no sandbox (NONE_NOW, offering Try again), and of a Try again that failed too
+  // (lookFurther, its log being where): a create that fails the same way twice (vibe's own retry, then the page's) will again, so no
+  // third is offered.
+  const NONE_NOW = "sbx couldn't make the sandbox, so there is none now. Try again makes it once more from its profile, with the agent's memories (a minute or two)."
+  // SBX_UNKNOWN is what is said of a rebuild that failed while sbx isn't answering: Try again waits for an answer.
+  const SBX_UNKNOWN = "vibe can't tell whether the sandbox is there: sbx isn't answering (`sbx ls` in a terminal shows whether sbx itself is stuck)."
+
+  // sandboxGone says the admin status st found no sandbox: sbx answered, and has none. A status with an error says exists false
+  // too: sbx didn't answer (st.sbxUnknown), or the error came before it was asked (st.error alone, which the Admin tab shows).
+  const sandboxGone = (st) => !!st && !st.error && st.exists === false
+
+  const lookFurther = (where) => "It isn't offered again, as a create that fails the same way twice is likely to go on failing: " + where +
+    " says what sbx said, and where the kit it was given is kept for a look, and `sbx ls` in a terminal shows what sbx has."
+
   // ADMIN_UNANSWERED_POLLS is how many looks at the job in a row may go unanswered (a minute's) before adminJobDone gives up.
   const ADMIN_UNANSWERED_POLLS = 40
 
@@ -4418,7 +4628,12 @@
         if (res.ok) {
           unanswered = 0
           const job = res.body.job
-          if (!(job && job.running)) return job || null
+          // gone: the sandbox isn't there after it (a rebuild whose create failed), which a Try again is offered for; unknown: sbx
+          // didn't answer, so whether it is there isn't known.
+          if (!(job && job.running)) {
+            const st = res.body.status
+            return job ? Object.assign({ gone: sandboxGone(st), unknown: !!st && !!st.sbxUnknown }, job) : null
+          }
           if (job.warning) signInProblem(job.warning)
         } else unanswered++
       } catch (e) { unanswered++ }
@@ -4549,7 +4764,7 @@
     select.value = t.current
     themeChoice.shown = t.current
     // Not said while vibe is still asking the sandbox: it may well be running.
-    $('settings-theme-note').textContent = t.live || t.checking ? '' : "This sandbox isn't running: a choice is kept for the next time it is built."
+    setText($('settings-theme-note'), t.live || t.checking ? '' : "This sandbox isn't running: a choice is kept for the next time it is built.")
   }
 
   // --- the agent's permission mode (docs/plan-agent-permission-mode.md) ---------------------------------------------------------------
@@ -4591,7 +4806,7 @@
     if (m.mode && m.from && !/user-preferences\.yaml$/.test(m.from)) lines.push('Set in ' + m.from + '.')
     if (m.inForce) lines.push('In force: ' + permissionModeName(m.inForce) + '.')
     if (permissionView.saidNext) lines.push('Applies from your next prompt.')
-    $('admin-permission-note').textContent = lines.join(' ')
+    setText($('admin-permission-note'), lines.join(' '))
     const differs = !!m.inForce && !!m.asked && m.inForce !== m.asked
     const warning = $('admin-permission-warning')
     warning.hidden = !differs
@@ -4613,7 +4828,7 @@
       const res = await api('/api/permission-mode')
       reached(true)
       if (!res.ok) {
-        $('admin-permission-note').textContent = res.body.error || "vibe couldn't say what the permission mode is."
+        setText($('admin-permission-note'), res.body.error || "vibe couldn't say what the permission mode is.")
         cardFailed('permission')
         return
       }
@@ -4639,7 +4854,7 @@
       reached(true)
       if (!res.ok) {
         select.value = permissionView.shown
-        $('admin-permission-note').textContent = res.body.error || "vibe couldn't keep the permission mode."
+        setText($('admin-permission-note'), res.body.error || "vibe couldn't keep the permission mode.")
         return
       }
       permissionView.shown = mode
@@ -4662,7 +4877,7 @@
       const res = await api('/api/theme')
       reached(true)
       if (res.ok) drawTheme(res.body)
-      else $('settings-theme-note').textContent = res.body.error || "vibe couldn't say what the theme is."
+      else setText($('settings-theme-note'), res.body.error || "vibe couldn't say what the theme is.")
     } catch (e) {
       reached(false)
     }
@@ -4677,14 +4892,14 @@
       reached(true)
       if (!res.ok) {
         select.value = themeChoice.shown
-        $('settings-theme-note').textContent = res.body.error || "vibe couldn't change the theme."
+        setText($('settings-theme-note'), res.body.error || "vibe couldn't change the theme.")
         return
       }
       themeChoice.shown = choice
       applyTheme(res.body.color || '')
-      $('settings-theme-note').textContent = res.body.live
+      setText($('settings-theme-note'), res.body.live
         ? 'Changed. A Claude terminal that is already open keeps its colours until it is restarted.'
-        : "This sandbox isn't running: the choice is kept for the next time it is built."
+        : "This sandbox isn't running: the choice is kept for the next time it is built.")
     } catch (e) {
       select.value = themeChoice.shown
       reached(false)
@@ -4850,12 +5065,12 @@
     const stale = !running && !(b.actionable > 0) ? b.stale || 0 : 0
     $('admin-sync-stale').hidden = stale === 0
     $('admin-sync-stale-ask').hidden = !state.conversation
-    if (stale) $('admin-sync-stale-text').textContent = staleText(stale, b.staleProjects || [])
+    if (stale) setText($('admin-sync-stale-text'), staleText(stale, b.staleProjects || []))
     packagesWant.sync = (b.actionable || 0) > 0
     showPackagesCard()
     const problems = b.problems || []
     $('admin-sync-problems').hidden = problems.length === 0
-    $('admin-sync-problems').textContent = problems.length ? "Couldn't read: " + problems.join('; ') : ''
+    setText($('admin-sync-problems'), problems.length ? "Couldn't read: " + problems.join('; ') : '')
 
     const status = $('admin-sync-status')
     const last = b.last
@@ -4947,16 +5162,16 @@
   // packages: it can't, itself, while its command waits for the approval.
   function renderPackagesWaiting(waiting) {
     $('convo-packages').hidden = waiting === 0
-    $('convo-packages-text').textContent = waiting === 1 ? '1 package request is waiting for your approval.'
-      : waiting + ' package requests are waiting for your approval.'
+    setText($('convo-packages-text'), waiting === 1 ? '1 package request is waiting for your approval.'
+      : waiting + ' package requests are waiting for your approval.')
   }
 
   // The conversation says too when packages the sandbox restored could be
   // fetched for the user's IDE: it can't find them until the user allows it.
   function renderSyncWaiting(count) {
     $('convo-sync').hidden = count === 0
-    $('convo-sync-text').textContent = packagesWord(count) + " the sandbox restored " + (count === 1 ? "isn't" : "aren't") +
-      " in your package cache, so your IDE can't find " + (count === 1 ? 'it' : 'them') + '.'
+    setText($('convo-sync-text'), packagesWord(count) + " the sandbox restored " + (count === 1 ? "isn't" : "aren't") +
+      " in your package cache, so your IDE can't find " + (count === 1 ? 'it' : 'them') + '.')
   }
 
   // Once the packages are in the user's cache, the files the sandbox generated still name its own
@@ -5010,11 +5225,11 @@
     $('convo-stale-ask').hidden = staleTidy.tidying
     $('convo-stale-dismiss').hidden = staleTidy.tidying
     if (!count) return
-    $('convo-stale-text').textContent = staleTidy.tidying
+    setText($('convo-stale-text'), staleTidy.tidying
       ? 'The agent is tidying up the restored packages, so the generated files name your package cache…'
       : staleTidy.tidied
         ? "The agent's tidy-up didn't reach every project (one outside the solution it restored, perhaps). " + staleText(count, projects)
-        : staleText(count, projects)
+        : staleText(count, projects))
   }
 
   // staleTurnEnded is the end of the agent's turn: a tidy-up asked for in it is over, and a scan asked for now says what it left.
@@ -5110,16 +5325,16 @@
   function renderNugetConfig(config, problemText) {
     const box = $('admin-nugetconfig')
     box.hidden = !config && !problemText
-    if (!config) { $('admin-nugetconfig-note').textContent = problemText || ''; return }
+    if (!config) { setText($('admin-nugetconfig-note'), problemText || ''); return }
     const key = JSON.stringify(config)
     if (key === packagesView.config) return
     packagesView.config = key
-    $('admin-nugetconfig-note').textContent = config.problem ? config.problem
+    setText($('admin-nugetconfig-note'), config.problem ? config.problem
       : config.approved ? 'Approved: vibe uses it, as it reads now, for fetches. Any change asks again.'
-      : "Not approved, so vibe ignores it for fetches. It can name feeds (and change more than that): read it before you approve it."
+      : "Not approved, so vibe ignores it for fetches. It can name feeds (and change more than that): read it before you approve it.")
     $('admin-nugetconfig-sources').replaceChildren(...(config.sources || []).map((s) => el('li', {}, el('code', { text: s.name }), ' ', s.url)))
     $('admin-nugetconfig-warnings').replaceChildren(...(config.redefines || []).map((w) => el('li', { text: 'Warning: ' + w })))
-    $('admin-nugetconfig-text').textContent = config.text || ''
+    setText($('admin-nugetconfig-text'), config.text || '')
     const approve = $('admin-nugetconfig-approve')
     approve.hidden = config.approved || !config.hash
     approve.dataset.hash = config.hash || ''
@@ -5137,7 +5352,7 @@
       if (!res.ok) toast((res.body && res.body.error) || 'That failed.', true)
       else {
         renderPackages(res.body)
-        $('admin-packages-decision').textContent = line
+        setText($('admin-packages-decision'), line)
         $('admin-packages-decision').hidden = false
       }
       loadState()
@@ -5179,6 +5394,7 @@
     })
     $('convo-blocked-open').addEventListener('click', () => select('log'))
     $('convo-blocked-dismiss').addEventListener('click', dismissBlocked)
+    setUpBlockedMenu()
     $('convo-stale-ask').addEventListener('click', askAgentToTidy)
     $('convo-stale-dismiss').addEventListener('click', dismissStale)
     $('admin-sync-stale-ask').addEventListener('click', askAgentToTidy)
@@ -5259,10 +5475,37 @@
       if (!busy) loadInstructions(true)
     }
     renderJob(job, 'admin', adminView)
+    renderRebuildAgain(job, st)
     renderAdminFeatures(st, busy)
     renderAdminUpgrades(data.upgrades || {}, st.commands || {})
     renderAdminGit(st.gitToken || {})
     renderAdminBackups(st.backups || [], busy)
+  }
+
+  // renderRebuildAgain offers, under a rebuild that failed and left no sandbox, to try it again: once (see NONE_NOW, lookFurther). While
+  // sbx isn't answering, vibe can't tell whether the sandbox is there (sbx said exists false only for want of an answer), so it says
+  // that instead, and offers Try again once sbx answers. Drawn only when what it says changes, so a poll doesn't take the button from
+  // under a click.
+  function renderRebuildAgain(job, st) {
+    const box = $('admin-job-again')
+    const failed = !!job && !job.running && !!job.error && !job.cancelled && job.kind === 'reinit'
+    const gone = failed && sandboxGone(st)
+    const unknown = failed && !!st.sbxUnknown
+    box.hidden = !gone && !unknown
+    const drawn = gone || unknown ? job.started + '|' + !!job.again + '|' + gone : ''
+    if (drawn === box.dataset.drawn) return
+    box.dataset.drawn = drawn
+    if (!gone && !unknown) { box.replaceChildren(); return }
+    if (!gone && !job.again) {
+      box.replaceChildren(el('span', { text: SBX_UNKNOWN + ' Try again is offered here once sbx answers and says there is none; Rebuild… asks first, if you know better.' }))
+      return
+    }
+    if (job.again) {
+      box.replaceChildren(el('span', { text: 'It failed again. ' + lookFurther('the log above') + ' Rebuild… tries once more.' }))
+      return
+    }
+    box.replaceChildren(el('span', { text: NONE_NOW + ' ' }),
+      el('button', { type: 'button', text: 'Try again', onclick: () => adminDo('reinit', { again: true }) }))
   }
 
   // renderJob draws the page's one job — an Admin action, or a delete from
@@ -6485,6 +6728,9 @@
   const MANAGE_STATE = 'vibe-manage-state'
   const manageView = {
     inv: null, key: '', ticked: new Set(), jobLines: -1, busy: false,
+    // branches is what each sandbox's folder has checked out, by its ID (see loadBranches); branchesFor is which sandboxes they
+    // were read for, null to read them again; branchesError is why they couldn't be read.
+    branches: {}, branchesFor: null, branchesError: '',
     filter: sessionGet(MANAGE_FILTER), state: sessionGet(MANAGE_STATE) || 'all',
   }
 
@@ -6541,7 +6787,7 @@
     manageView.inv = inv
     $('manage-wait').hidden = true
     $('manage-error').hidden = !inv.error
-    $('manage-error').textContent = inv.error || ''
+    setText($('manage-error'), inv.error || '')
     // Drawn afresh only when what's there changes, so ticking isn't undone
     // by the next poll.
     const key = JSON.stringify(inv) + busy
@@ -6551,6 +6797,42 @@
     }
     updateManage()
     renderJob(job, 'manage', manageView)
+    const sandboxes = (inv.profiles || []).flatMap((p) => (p.sandboxes || []).map((s) => s.id)).join(' ')
+    if (!inv.error && sandboxes !== manageView.branchesFor) {
+      manageView.branchesFor = sandboxes
+      loadBranches()
+    }
+  }
+
+  // loadBranches reads what each sandbox's folder has checked out: the host reads every folder for it, so it isn't on the
+  // tab's poll (see renderManage). The rows are drawn again only when what they say changes.
+  async function loadBranches() {
+    let branches = {}
+    let error = ''
+    try {
+      const res = await api('/api/manage/branches')
+      reached(true)
+      if (res.ok) branches = res.body.branches || {}
+      else error = (res.body && res.body.error) || 'HTTP ' + res.status
+    } catch (e) {
+      reached(false)
+      error = 'vibe could not be reached'
+    }
+    if (JSON.stringify([branches, error]) === JSON.stringify([manageView.branches, manageView.branchesError])) return
+    manageView.branches = branches
+    manageView.branchesError = error
+    drawManage()
+  }
+
+  // branchNote is what sandbox s's folder has checked out, for its row: nothing for a folder gone, which its flag says.
+  function branchNote(s) {
+    if (manageView.branchesError) return el('span', { class: 'mgr-branch muted', text: 'branch unknown', title: "Its folder's branch couldn't be read: " + manageView.branchesError })
+    const b = manageView.branches[s.id]
+    if (!b || b.gone) return null
+    if (b.name) return el('code', { class: 'mgr-branch', text: b.name, title: 'The branch checked out in its folder' })
+    if (b.detached) return el('span', { class: 'mgr-branch muted', text: 'detached at ' + b.detached, title: 'Its folder has no branch checked out' })
+    if (b.notRepo) return el('span', { class: 'mgr-branch muted', text: 'not a git repository' })
+    return el('span', { class: 'mgr-branch muted', text: 'branch unknown', title: "Its folder's branch couldn't be read" + (b.error ? ': ' + b.error : '') })
   }
 
   // Flags that say something's gone are trash's tell, so they stand out.
@@ -6649,7 +6931,7 @@
     const list = $('manage-list')
     if (!inv) return
     const view = M.filtered(inv, manageView.filter, manageView.state)
-    $('manage-shown').textContent = manageView.filter.trim() || manageView.state !== 'all' ? 'showing ' + view.shown + ' of ' + view.total + ' sandboxes' : ''
+    setText($('manage-shown'), manageView.filter.trim() || manageView.state !== 'all' ? 'showing ' + view.shown + ' of ' + view.total + ' sandboxes' : '')
     const groups = view.profiles.map((p) => {
       const head = el('div', { class: 'mgr-row mgr-head' },
         tickBox(p, el('span', {}, el('strong', {}, ...marked(p.name)),
@@ -6657,7 +6939,7 @@
         ...flagPills(p.flags), keptNote(p), el('span', { class: 'spacer' }), ...actionButtons(p, true))
       const sandboxes = (p.sandboxes || []).map((s) => el('li', { class: 'mgr-row' },
         tickBox(s, el('span', {}, el('span', {}, ...marked(s.name), s.own ? ' (this page)' : ''),
-          el('code', { class: 'mgr-folder' }, ...marked(s.folder))), M.coveredBy(inv, manageView.ticked, s.id)),
+          el('code', { class: 'mgr-folder' }, ...marked(s.folder)), branchNote(s)), M.coveredBy(inv, manageView.ticked, s.id)),
         ...flagPills(s.flags), keptNote(s), el('span', { class: 'spacer' }), ...actionButtons(s, false)))
       return el('div', { class: 'mgr-profile' }, head, sandboxes.length ? el('ul', { class: 'mgr-sandboxes' }, ...sandboxes) : null)
     })
@@ -6940,7 +7222,7 @@
       const res = await api('/api/admin/instructions')
       reached(true)
       if (!res.ok) {
-        $('admin-instructions-note').textContent = (res.body && res.body.error) || "The agent's instructions can't be edited here."
+        setText($('admin-instructions-note'), (res.body && res.body.error) || "The agent's instructions can't be edited here.")
         cardLoaded('instructions')
         return
       }
@@ -6961,8 +7243,9 @@
     $('admin-instructions').replaceChildren(...(info.files || []).map((f) => instructionsEditor(f, info)))
   }
 
+  // sizeText is a size in bytes as a person reads it, as vibe writes it: 90 bytes, 312.4 KB, 4.2 MB.
   function sizeText(n) {
-    return n < 1024 ? n + ' bytes' : (n / 1024).toFixed(1) + ' KB'
+    return n < 1024 ? n + ' bytes' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB'
   }
 
   function instructionsEditor(file, info) {
@@ -7075,10 +7358,10 @@
   // loaded: merge (the default, when it can), overwrite, or reload.
   function askChanged(ed, r) {
     const dialog = $('changed')
-    $('changed-path').textContent = ed.file.path
+    setText($('changed-path'), ed.file.path)
     const merge = dialog.querySelector('input[value="merge"]')
     merge.disabled = !r.canMerge
-    $('changed-why').textContent = r.canMerge ? '' : '(not possible: ' + (r.why || 'the changes overlap') + ')'
+    setText($('changed-why'), r.canMerge ? '' : '(not possible: ' + (r.why || 'the changes overlap') + ')')
     dialog.querySelector('input[value="' + (r.canMerge ? 'merge' : 'overwrite') + '"]').checked = true
     dialog.returnValue = ''
     dialog.onclose = () => {
@@ -7339,20 +7622,26 @@
     nodes.forEach((n) => n.classList.remove('file-candidate'))
     const paths = Array.from(new Set(nodes.map((n) => n.dataset.path)))
     const files = new Set()
+    const why = new Map()
     for (let i = 0; i < paths.length; i += FILES_PER_ASK) {
       try {
         const res = await api('/api/workspace-files?' + paths.slice(i, i + FILES_PER_ASK).map((p) => 'path=' + encodeURIComponent(p)).join('&'))
-        if (res.ok && Array.isArray(res.body.files)) res.body.files.forEach((f) => files.add(f))
-        else console.warn("vibe couldn't tell which paths are files it can show:", res.body && res.body.error)
+        if (res.ok && Array.isArray(res.body.files)) {
+          res.body.files.forEach((f) => files.add(f))
+          for (const [path, w] of Object.entries(res.body.why || {})) if (w && typeof w.message === 'string') why.set(path, w)
+        } else console.warn("vibe couldn't tell which paths are files it can show:", res.body && res.body.error)
       } catch (err) {
         console.warn("vibe couldn't tell which paths are files it can show:", err.message)
       }
     }
-    const left = drawFileRefs(nodes, (path) => files.has(path) ? path : null)
+    const left = drawFileRefs(nodes, (path) => files.has(path) ? path : null, (path) => why.get(path))
+    // What is left is asked about again when the agent's turn ends (recheckPlainFiles): it may name a file before writing it.
+    left.forEach((n) => { if (/[\\/]/.test(n.dataset.path || '')) stillPlain(n) })
     // A name without its folder (the agent's "update-info.ts", beside "local-tasks/update-version.ts") is looked for apart, and
     // after: the host walks the workspace for it, which must never hold up the paths' buttons. Where it found one file of that
     // name, the name shows that file.
-    const names = Array.from(new Set(left.map((n) => n.dataset.path).filter((p) => p && !/[\\/]/.test(p))))
+    const bare = left.filter((n) => n.dataset.path && !/[\\/]/.test(n.dataset.path))
+    const names = Array.from(new Set(bare.map((n) => n.dataset.path)))
     if (!names.length) return
     const found = new Map()
     for (let i = 0; i < names.length; i += FILES_PER_ASK) {
@@ -7365,29 +7654,55 @@
         console.warn("vibe couldn't look for files by name:", err.message)
       }
     }
-    drawFileRefs(left, (path) => found.get(path) || null)
+    drawFileRefs(bare, (path) => found.get(path) || null).forEach(stillPlain)
   }
 
-  // drawFileRefs makes each of nodes whose path where gives a file a button showing that file, and gives back those it didn't.
-  function drawFileRefs(nodes, where) {
+  // stillPlain marks node, a path that isn't a file vibe can show, to be asked about again when the agent's turn or work ends
+  // (recheckPlainFiles): unless it was already asked about once the agent had nothing left running, when it had its chance.
+  function stillPlain(node) {
+    if (!node.dataset.settled) node.classList.add('file-plain')
+  }
+
+  // recheckPlainFiles asks again about the paths that weren't files when they were asked about, once the agent may have made
+  // them (its turn, or its work in the background, has ended): one ask for all of them; nothing else is drawn again. Asked
+  // with the agent idle (idle), they are settled: what is still plain then isn't asked about at later turns' ends, so the asking
+  // doesn't grow with the conversation (a page reload asks about everything once more).
+  function recheckPlainFiles(idle) {
+    const plain = document.querySelectorAll('.file-plain')
+    if (!plain.length) return
+    plain.forEach((n) => {
+      n.classList.remove('file-plain')
+      n.classList.add('file-candidate')
+      if (idle) n.dataset.settled = 'true'
+    })
+    if (!fileCheckQueued) { fileCheckQueued = true; queueMicrotask(checkFileCandidates) }
+  }
+
+  // drawFileRefs makes each of nodes whose path where gives a file a button showing that file, and one that whyOf says vibe
+  // won't show whole a button saying why (see fileRef), and gives back those it did neither for.
+  function drawFileRefs(nodes, where, whyOf = () => null) {
     const left = []
     for (const n of nodes) {
       const path = where(n.dataset.path)
+      const why = path ? null : whyOf(n.dataset.path)
       if (!n.isConnected) continue
-      if (!path) { left.push(n); continue }
+      if (!path && !why) { left.push(n); continue }
       const at = n.dataset.from ? { from: Number(n.dataset.from), to: Number(n.dataset.to) } : null
-      n.replaceWith(fileRef(path, n.dataset.label || n.textContent, !n.dataset.label, at))
+      n.replaceWith(fileRef(path || n.dataset.path, n.dataset.label || n.textContent, !n.dataset.label, at, why))
     }
     return left
   }
 
   // fileRef is a path the agent named, as a button showing that file over the conversation. It is never a
   // link: the agent chooses the path, so what comes of clicking is only the host reading it, if it is in the
-  // workspace, and the page showing it as text.
-  function fileRef(path, shown = path, asCode = true, at = null) {
+  // workspace, and the page showing it as text. One vibe won't show whole (why: too big, not text, outside the workspace) is
+  // muted, saying why: the viewer says so too, with what can be shown.
+  function fileRef(path, shown = path, asCode = true, at = null, why = null) {
     const words = asCode ? el('code', { text: shown }) : el('span', { text: shown })
-    const title = at ? 'Show ' + path + ' at ' + linesSaid(at) : shown === path ? 'Show this file' : 'Show ' + path
-    return el('button', { type: 'button', class: 'file-ref', title, onclick: () => viewFile(path, at) }, words)
+    const title = why ? path + ': ' + why.message
+      : at ? 'Show ' + path + ' at ' + linesSaid(at) : shown === path ? 'Show this file' : 'Show ' + path
+    return el('button', { type: 'button', class: 'file-ref' + (why ? ' not-shown' : ''), title, 'aria-description': why ? why.message : null,
+      onclick: () => viewFile(path, at) }, words)
   }
 
   // The viewer keeps a history as a browser does: each file followed from a link in it is a step on from the
@@ -7433,8 +7748,9 @@
     $('file-view-forward').disabled = viewer.at >= viewer.steps.length - 1
   }
 
-  // showStep shows the step the history is at, read-only: as Markdown if it is, else as it is. The host says
-  // why when it won't (outside the workspace, not there, too big, not text), and that is shown in its place.
+  // showStep shows the step the history is at, read-only: as Markdown if it is, an image or SVG drawn, else as it is. The
+  // host says why when it won't (outside the workspace, not there, too big, not text, not the image its name says), and that
+  // is shown in its place.
   async function showStep() {
     const dialog = $('file-view')
     const step = viewer.steps[viewer.at]
@@ -7448,12 +7764,13 @@
     dialog.classList.remove('outside')
     $('file-view-copy').hidden = true
     $('file-view-mode').hidden = true
+    $('file-view-part').hidden = true
     $('file-view-body').replaceChildren(el('p', { class: 'muted', text: 'Loading…' }))
     if (!dialog.open) dialog.showModal()
     endOfPath()
     let res
     try {
-      res = await api('/api/workspace-file?path=' + encodeURIComponent(path))
+      res = await api('/api/workspace-file?path=' + encodeURIComponent(path) + (step.part ? '&part=' + step.part : ''), step.part === 'all' ? { timeout: 120000 } : undefined)
     } catch (err) {
       res = { ok: false, body: { error: "Couldn't ask vibe for it: " + err.message } }
     }
@@ -7461,30 +7778,42 @@
     if (mine !== viewer.loading) return
     if (!res.ok) {
       dialog.classList.toggle('outside', res.body.code === 'outside')
-      $('file-view-body').replaceChildren(el('p', { text: res.body.error || 'That file could not be shown.' }))
+      $('file-view-body').replaceChildren(el('p', { text: res.body.error || 'That file could not be shown.' }), ...refusedOffers(res.body, step))
       $('file-view-body').scrollTop = step.place || 0
+      return
+    }
+    const body = $('file-view-body')
+    drawPartBar(res.body, step)
+    if (res.body.image) {
+      body.replaceChildren(el('img', { class: 'fv-image', src: res.body.image, alt: path }))
+      viewer.drawn = true
+      body.scrollTop = step.place || 0
       return
     }
     const text = res.body.text
     const isMarkdown = /\.(md|markdown)$/i.test(path)
-    const source = !isMarkdown || step.source === true
+    const isSvg = /\.svg$/i.test(path)
+    // An SVG named at a line is opened at that line of its source: the picture has no lines to mark.
+    const source = isSvg ? step.source ?? !!step.at : !isMarkdown || step.source === true
     const mode = $('file-view-mode')
-    mode.hidden = !isMarkdown
-    mode.textContent = source ? 'Formatted' : 'Source'
-    mode.title = source ? 'Show it formatted' : 'Show its source, the lines numbered'
+    mode.hidden = !isMarkdown && !isSvg
+    mode.textContent = !source ? 'Source' : isSvg ? 'Picture' : 'Formatted'
+    mode.title = !source ? 'Show its source, the lines numbered' : isSvg ? 'Show it drawn' : 'Show it formatted'
     $('file-view-copy').hidden = false
     // They narrow the path bar.
     endOfPath()
     $('file-view-copy').onclick = () => copyText(text)
     viewedFolder = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
-    const body = $('file-view-body')
     const count = lineCount(text)
     const pastEnd = step.at && step.at.from > count
       ? [el('p', { class: 'muted', text: 'Line ' + step.at.from + ' is past the end of ' + path + ' (' + plural(count, 'line') + '): it may have changed since it was named.' })]
       : []
     try {
       const shown = text === '' ? [el('p', { class: 'fv-empty', text: 'Empty File' })]
-        : source ? codeView(text, res.body.colour, step.at) : [markdown(text, { at: step.at, asFile: true })]
+        : source ? codeView(text, res.body.colour, step.at, res.body.part === 'tail' ? res.body.firstLine || null : 1)
+          // Drawn as an image, never put in the page as markup: so nothing in it runs, and it reaches nothing of the page's.
+          : isSvg ? [el('img', { class: 'fv-image', src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text), alt: path })]
+            : [markdown(text, { at: step.at, asFile: true })]
       body.replaceChildren(...pastEnd, ...shown)
     } finally {
       viewedFolder = ''
@@ -7496,7 +7825,7 @@
     else body.scrollTop = pastEnd.length ? body.scrollHeight : 0
   }
 
-  // switchViewerMode shows a Markdown file's source in place of the formatted page, or the other way, from the top
+  // switchViewerMode shows a Markdown file's or SVG's source in place of the formatted page or picture, or the other way, from the top
   // (or its marked line): the two are not the same height.
   function switchViewerMode() {
     const step = viewer.steps[viewer.at]
@@ -7504,6 +7833,46 @@
     step.source = $('file-view-mode').textContent === 'Source'
     step.place = null
     return showStep()
+  }
+
+  // PARTS are what of a text file too big to show whole can be asked for, as the viewer offers them.
+  const PARTS = [['head', 'Show the first 1 MB'], ['tail', 'Show the last 1 MB'], ['all', null]]
+
+  // partButtons are the viewer's buttons for the parts of a file other than shown: all of it says how much, and that the tab
+  // may be slow, and isn't offered past the ceiling. A picture is shown whole, or not.
+  function partButtons(body, shown, step) {
+    const size = body.size || 0
+    const show = (part) => { step.part = part; step.place = null; return showStep() }
+    if (body.image) return shown === 'all' ? [] : [el('button', { type: 'button', class: 'small', text: 'Show it anyway (' + sizeText(size) + ')', onclick: () => show('all') })]
+    return PARTS.filter(([part]) => part !== shown && !(part === 'all' && body.pastCeiling)).map(([part, words]) => el('button', { type: 'button', class: 'small',
+      text: words || 'Show all of it (' + sizeText(size) + ': the tab may be slow)', onclick: () => show(part) }))
+  }
+
+  // refusedOffers is what the viewer offers beside why it won't show a file: its parts, when it's only too big (and the path, past
+  // the ceiling); else the path, to open it some other way; and, outside the workspace, why vibe holds to that. The path is
+  // where the file is on the user's machine, where vibe says: the agent's is the sandbox's.
+  function refusedOffers(body, step) {
+    const copyPath = () => el('button', { type: 'button', class: 'small', text: 'Copy the path', onclick: () => copyText(body.hostPath || step.path) })
+    switch (body.code) {
+      case 'tooBig': return [el('p', { class: 'fv-offers' }, ...partButtons(body, '', step), ...(body.pastCeiling ? [copyPath()] : []))]
+      case 'outside': return [el('p', { class: 'muted', text: "vibe never shows files from outside that folder: the agent chooses these paths, and this keeps a page from showing it anything else on your machine." }),
+        el('p', { class: 'fv-offers' }, copyPath())]
+      case 'notText': return [el('p', { class: 'muted', text: 'It is ' + sizeText(body.size || 0) + ': open it with something that reads it.' }), el('p', { class: 'fv-offers' }, copyPath())]
+      case 'pastCeiling': return [el('p', { class: 'fv-offers' }, copyPath())]
+    }
+    return []
+  }
+
+  // drawPartBar says, over a file shown in part (or whole on asking), which part it is, with the others.
+  function drawPartBar(body, step) {
+    const bar = $('file-view-part')
+    if (!body.part) { bar.hidden = true; return }
+    const size = sizeText(body.size || 0)
+    const which = body.part === 'head' ? 'the first 1 MB of ' + size + ', to the end of a line'
+      : body.part === 'tail' ? 'the last 1 MB of ' + size + ', from the start of a line' + (body.firstLine ? '' : ' (lines not numbered: counting them would mean reading all of it)')
+        : 'all of it, ' + size
+    bar.replaceChildren(el('span', { text: 'Showing ' + which + '.' }), ...partButtons(body, body.part, step))
+    bar.hidden = false
   }
 
   // fileLines is text as a file's lines, the last one's newline not starting another.
@@ -7515,23 +7884,23 @@
 
   function lineCount(text) { return text === '' ? 0 : fileLines(text).length }
 
-  // codeView is a file as text, a line at a time, each numbered: coloured where the host gave its colours (by what
-  // each run of a line is: a line they no longer spell is plain), saying why where it didn't colour it, and the
-  // lines at ({ from, to }) marked. The numbers are drawn by the page's style, so they are not in the text: what is
-  // selected and copied is the file's.
-  function codeView(text, colour, at = null) {
+  // codeView is a file as text, a line at a time, each numbered from first (a part of a file is numbered as the file's lines
+  // are; null when that isn't known, and they aren't numbered): coloured where the host gave its colours (by what each run
+  // of a line is: a line they no longer spell is plain), saying why where it didn't colour it, and the lines at ({ from, to })
+  // marked. The numbers are drawn by the page's style, so they are not in the text: what is selected and copied is the file's.
+  function codeView(text, colour, at = null, first = 1) {
     const note = colour && colour.skipped ? [el('p', { class: 'muted', text: 'Not coloured: ' + colour.skipped })] : []
     const coloured = !!colour && Array.isArray(colour.lines)
     const lines = fileLines(text)
     const ends = text !== '' && /\n$/.test(text)
-    const code = el('code', { class: 'fv-lines' })
-    code.style.setProperty('--fv-digits', String(String(lines.length).length))
+    const code = el('code', { class: first ? 'fv-lines' : 'fv-lines fv-unnumbered' })
+    code.style.setProperty('--fv-digits', String(String((first || 1) + lines.length - 1).length))
     lines.forEach((line, i) => {
-      const n = i + 1
+      const n = (first || 1) + i
       const runs = coloured ? R.lineRuns(colour.lines[i], line) : null
       const parts = runs ? runs.map((r) => r.kind ? el('span', { class: 'hl-' + r.kind, text: visible(r.text) }) : visible(r.text)) : [visible(line)]
       const isMarked = !!at && n >= at.from && n <= at.to
-      code.append(el('span', { class: 'fv-line' + (isMarked ? ' marked' : ''), 'data-n': String(n) }, ...parts))
+      code.append(el('span', { class: 'fv-line' + (isMarked ? ' marked' : ''), ...(first ? { 'data-n': String(n) } : {}) }, ...parts))
       if (i < lines.length - 1 || ends) code.append('\n')
     })
     return [...note, el('pre', {}, code)]
@@ -8238,16 +8607,19 @@
     if (Array.isArray(tasks)) convo.tasks = tasks
     const ended = convo.running && !running
     const wasRunning = convo.running
+    const wasBusy = convo.running || convo.background
     convo.background = !running && background
     drawAgentLight(running, background, quietMinutes, compacting)
-    if (running) setFaviconDot('working')
-    else if (convo.running) setFaviconDot(document.visibilityState === 'visible' && document.hasFocus() ? '' : 'done')
+    // Work left running in the background is the agent still busy: the icon pulses until that ends too (the user's call).
+    if (running || background) setFaviconDot('working')
+    else if (wasBusy) setFaviconDot(document.visibilityState === 'visible' && document.hasFocus() ? '' : 'done')
     convo.running = running
     if (ended || (running && !wasRunning)) { if (reviewView.review) drawSubmit(reviewView.review) }
     // What the agent ran is known now, and what was chosen has been used.
     if (ended && state.choice) choiceTurnEnded()
     if (ended) reviewTurnEnded()
     if (ended) staleTurnEnded()
+    if (ended || (wasBusy && !running && !background)) recheckPlainFiles(!running && !background)
     // A prompt sent while the agent answers is taken into its turn, as the console does.
     $('convo-send').disabled = false
     // Only while it answers: what it has left running in the background is offered once the stop has taken effect (offerToStopTasks).
@@ -8255,7 +8627,7 @@
     const stuck = !!stopState && Date.now() - convo.stoppingSince > FORCE_STOP_AFTER_MS
     $('convo-stop').hidden = !running
     $('convo-stop').disabled = !!stopState && !stuck
-    $('convo-stop').textContent = stuck ? 'Force stop' : 'Stop (Escape)'
+    setText($('convo-stop'), stuck ? 'Force stop' : 'Stop (Escape)')
     $('convo-stop').title = stuck ? 'The agent has not stopped: end it, and everything it started, at once' : 'Escape, in the prompt box'
     $('convo-new').disabled = running
     // While it answers, the typing bubble says so; the rest is in the status balloon.
@@ -8676,13 +9048,13 @@
     $('convo-gate-progress').hidden = !gate.fetching
     fillProgress($('convo-gate-progress'), got)
     const ide = packagesWord(toFetch) + " the agent will build with aren't in your package cache. Your IDE can't see them, and the agent will download its own copies."
-    $('convo-gate-text').textContent = [
+    setText($('convo-gate-text'), [
       gate.fetching
         ? 'Fetching' + (got && got.total > 0 ? ': ' + got.done + ' of ' + got.total + ' packages are in your cache' : ' the packages') + '. Your prompt goes when they are.'
         : gate.failed ? "Fetching didn't finish: " + gate.failed
         : toFetch > 0 ? ide + ' Fetch them first?' : '',
       asking,
-    ].filter(Boolean).join(' ')
+    ].filter(Boolean).join(' '))
     $('convo-gate-fetch').hidden = gate.fetching || toFetch === 0
     if (!dialog.open) dialog.showModal()
     raiseToast()
@@ -8849,7 +9221,7 @@
 
   function showFindCount(query) {
     const n = find.ranges.length
-    $('convo-find-count').textContent = !query ? '' : n === 0 ? 'No matches' : (find.current + 1) + ' of ' + n
+    setText($('convo-find-count'), !query ? '' : n === 0 ? 'No matches' : (find.current + 1) + ' of ' + n)
     $('convo-find-input').classList.toggle('nomatch', !!query && n === 0)
   }
 
@@ -8933,6 +9305,192 @@
     })
   }
   setUpFind()
+
+  // --- searching the diff -------------------------------------------------
+
+  // The diff draws a file's lines only as it comes near the screen (watchNear), so the browser's own find sees only some
+  // of them: matches are found in the diff itself, in every file shown (not the filter's hidden, nor those folded as
+  // viewed), and the file of the one gone to is drawn. They're marked with CSS highlights, as the conversation's are.
+  const reviewFind = { open: false, matches: [], current: -1, queued: false }
+
+  // reviewMatches are query's matches in the shown files' lines, in the page's order, each as { path, side, line, start,
+  // end }: the line by its number on its side (the old for a deleted one, else the new), as its + button has it.
+  function reviewMatches(query) {
+    if (!query) return []
+    const byPath = new Map((reviewView.files || []).map((f) => [f.path, f]))
+    const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')
+    const matches = []
+    for (const card of fileCards()) {
+      if (card.classList.contains('viewed')) continue
+      const f = byPath.get(card.dataset.path)
+      if (!f) continue
+      for (const h of f.hunks || []) {
+        for (const l of h.lines) {
+          const side = l.kind === 'del' ? 'old' : 'new'
+          for (const m of l.text.matchAll(pattern)) matches.push({ path: f.path, side, line: l[side], start: m.index, end: m.index + m[0].length })
+        }
+      }
+    }
+    return matches
+  }
+
+  function reviewCard(path) {
+    return Array.from($('review-files').querySelectorAll('.review-file')).find((c) => c.dataset.path === path) || null
+  }
+
+  // matchRange is where match m is on the page, as a Range over its line's code: null while its file's lines aren't drawn.
+  function matchRange(m, card = reviewCard(m.path)) {
+    const plus = card && card.querySelector(`button.line-comment[data-side="${m.side}"][data-line="${m.line}"]`)
+    if (!plus) return null
+    const code = plus.closest('table').classList.contains('split')
+      ? plus.closest('td').nextElementSibling.nextElementSibling
+      : plus.closest('tr').querySelector('td.code')
+    const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT)
+    const range = document.createRange()
+    let at = 0
+    let started = false
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const end = at + node.data.length
+      if (!started && m.start < end) { range.setStart(node, m.start - at); started = true }
+      if (started && m.end <= end) { range.setEnd(node, m.end - at); return range }
+      at = end
+    }
+    return null
+  }
+
+  function paintReviewFind() {
+    if (!findSupported()) return
+    const { matches, current } = reviewFind
+    const cards = new Map()
+    const ranges = []
+    let now = null
+    matches.forEach((m, i) => {
+      if (!cards.has(m.path)) cards.set(m.path, reviewCard(m.path))
+      const r = matchRange(m, cards.get(m.path))
+      if (!r) return
+      ranges.push(r)
+      if (i === current) now = r
+    })
+    if (ranges.length) CSS.highlights.set('review-find-match', new Highlight(...ranges))
+    else CSS.highlights.delete('review-find-match')
+    if (now) CSS.highlights.set('review-find-current', new Highlight(now))
+    else CSS.highlights.delete('review-find-current')
+  }
+
+  function showReviewFindCount() {
+    const query = $('review-find-input').value
+    const n = reviewFind.matches.length
+    setText($('review-find-count'), !query ? '' : n === 0 ? 'No matches' : (reviewFind.current + 1) + ' of ' + n)
+    $('review-find-input').classList.toggle('nomatch', !!query && n === 0)
+  }
+
+  // runReviewFind finds the matches again: going to the first in or after the file the page is in when the user typed,
+  // and keeping the one they were on when the diff was drawn afresh.
+  function runReviewFind(go) {
+    if (!reviewFind.open) return
+    const had = reviewFind.current
+    reviewFind.matches = reviewMatches($('review-find-input').value)
+    const n = reviewFind.matches.length
+    if (!n) reviewFind.current = -1
+    else if (go) {
+      const paths = fileCards().map((c) => c.dataset.path)
+      const here = Math.max(0, paths.indexOf(reviewView.current))
+      const i = reviewFind.matches.findIndex((m) => paths.indexOf(m.path) >= here)
+      reviewFind.current = i < 0 ? 0 : i
+    } else reviewFind.current = Math.min(Math.max(had, 0), n - 1)
+    showReviewFindCount()
+    if (go && n) showReviewMatch()
+    else paintReviewFind()
+  }
+
+  // showReviewMatch goes to the current match: its file's lines drawn (or unfolded, a long file folded away), and its
+  // line in the middle of the screen.
+  function showReviewMatch() {
+    const m = reviewFind.matches[reviewFind.current]
+    const f = m && (reviewView.files || []).find((x) => x.path === m.path)
+    const card = f && reviewCard(m.path)
+    if (!card) return
+    if (card.querySelector(':scope > .review-lazy')) drawLines(f, card)
+    else if (!card.querySelector(':scope > table.review-lines')) { reviewView.unfolded.add(f.path); redrawCard(f) }
+    paintReviewFind()
+    const r = matchRange(m)
+    if (r) r.startContainer.parentElement.scrollIntoView({ block: 'center' })
+  }
+
+  function stepReviewFind(by) {
+    const n = reviewFind.matches.length
+    if (!n) return
+    reviewFind.current = (reviewFind.current + by + n) % n
+    showReviewFindCount()
+    showReviewMatch()
+  }
+
+  function openReviewFind() {
+    reviewFind.open = true
+    $('review-find').hidden = false
+    $('review-find-open').hidden = true
+    const input = $('review-find-input')
+    input.focus()
+    input.select()
+    runReviewFind(true)
+  }
+
+  function closeReviewFind() {
+    reviewFind.open = false
+    reviewFind.matches = []
+    reviewFind.current = -1
+    $('review-find').hidden = true
+    $('review-find-open').hidden = false
+    paintReviewFind()
+    $('review-find-open').focus()
+  }
+
+  // The diff is drawn afresh as the review changes, and its files' lines as they come and go: the matches are found, or
+  // marked, again, once for all the changes that come together.
+  function reviewFindAgainSoon(find) {
+    if (!reviewFind.open) return
+    reviewFind.refind = reviewFind.refind || find
+    if (reviewFind.queued) return
+    reviewFind.queued = true
+    queueMicrotask(() => {
+      reviewFind.queued = false
+      const again = reviewFind.refind
+      reviewFind.refind = false
+      if (again) runReviewFind(false)
+      else paintReviewFind()
+    })
+  }
+
+  function setUpReviewFind() {
+    $('review-find-open').addEventListener('click', openReviewFind)
+    $('review-find-close').addEventListener('click', closeReviewFind)
+    $('review-find-next').addEventListener('click', () => stepReviewFind(1))
+    $('review-find-prev').addEventListener('click', () => stepReviewFind(-1))
+    $('review-find-input').addEventListener('input', () => runReviewFind(true))
+    $('review-find-input').addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') { ev.preventDefault(); stepReviewFind(ev.shiftKey ? -1 : 1) }
+      else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeReviewFind() }
+    })
+    // F3, the browser's find-next, as on the conversation: here, for a search that sees the files not drawn yet.
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'F3' || ev.ctrlKey || ev.metaKey || ev.altKey) return
+      if (state.tab !== 'review' || $('review-body').hidden) return
+      ev.preventDefault()
+      if (!reviewFind.open) openReviewFind()
+      else if (document.activeElement === $('review-find-input')) stepReviewFind(ev.shiftKey ? -1 : 1)
+      else { $('review-find-input').focus(); $('review-find-input').select() }
+    })
+    // Ctrl+F (Cmd+F) too, as the browser's find can't see the files not drawn yet. Pressed again in the search, it is let through
+    // to the browser, for the rest of the page.
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key.toLowerCase() !== 'f' || !(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey) return
+      if (state.tab !== 'review' || $('review-body').hidden || document.activeElement === $('review-find-input')) return
+      ev.preventDefault()
+      if (!reviewFind.open) openReviewFind()
+      else { $('review-find-input').focus(); $('review-find-input').select() }
+    })
+  }
+  setUpReviewFind()
 
   // replaceInPrompt puts text in place of what runs from start to end in the prompt, through the browser's own editing, so that
   // Ctrl+Z undoes it as it would a person's typing: setting the textarea's value would clear its undo history. Where the editing
@@ -9829,7 +10387,7 @@
     ran.textContent = locked ? 'Loading models…' : odd ? 'ran ' + choice.running : ''
     ran.title = ran.textContent
     $('choice-spinner').hidden = !waiting
-    $('choice-busy').textContent = !waiting ? '' : locked ? 'Loading the models and efforts…' : 'Checking for new models…'
+    setText($('choice-busy'), !waiting ? '' : locked ? 'Loading the models and efforts…' : 'Checking for new models…')
     $('convo-choice').classList.toggle('loading', locked)
     $('convo-choice').setAttribute('aria-busy', String(locked))
     $('choice-model').disabled = $('choice-effort').disabled = locked || choice.saving
@@ -9846,8 +10404,8 @@
     info.classList.toggle('news', choice.unseen && (choice.pending || !!stale || odd || problem || gone || choice.slow))
     info.setAttribute('aria-expanded', String(choice.bubble))
     $('choice-bubble').hidden = !choice.bubble
-    $('choice-bubble-text').textContent = said.text
-    $('choice-bubble-stale').textContent = stale
+    setText($('choice-bubble-text'), said.text)
+    setText($('choice-bubble-stale'), stale)
     $('choice-bubble-stale').hidden = !stale
     $('choice-bubble-retry').hidden = !problem && !stale
     // Only what can be told to stop is: not that the agent ran another model.
@@ -9865,7 +10423,7 @@
   // to be answered: the drop-downs go back to what vibe has behind it.
   async function choiceFailed(text) {
     drawChoice()
-    $('choice-error-text').textContent = text
+    setText($('choice-error-text'), text)
     await dialogAnswer($('choice-error'))
   }
 
@@ -10080,9 +10638,9 @@
   // plain names, or which full name, and gives it; null for none.
   async function pickOtherModel() {
     const others = (choice.options && choice.options.otherModels) || []
-    $('choice-other-intro').textContent = others.length
+    setText($('choice-other-intro'), others.length
       ? 'The agent also lists these, besides the ones in the drop-down.'
-      : "The agent lists no others, but it takes a model's full name."
+      : "The agent lists no others, but it takes a model's full name.")
     $('choice-other-list').replaceChildren(...others.map((m) => el('label', {},
       el('input', { type: 'radio', name: 'choice-other', value: m }), ' ', modelLabel(m, false) + (choice.options && m === choice.options.defaultAlias ? ' (default)' : ''))))
     $('choice-other-name').value = ''
@@ -10096,7 +10654,7 @@
     if (model === choice.model) { drawChoice(); return }
     // Only a conversation under way has anything to re-read.
     if (choice.session) {
-      $('choice-warn-title').textContent = 'Change the model to ' + (model ? modelName(model) || titleCase(model) : 'the default') + '?'
+      setText($('choice-warn-title'), 'Change the model to ' + (model ? modelName(model) || titleCase(model) : 'the default') + '?')
       if ((await dialogAnswer($('choice-warn'))) !== 'go') { drawChoice(); return }
     }
     await saveChoice(model, choice.effort)
@@ -10197,7 +10755,7 @@
     fresh.nameTyped = false
     $('fresh-from-here').checked = true
     $('fresh-update').checked = false
-    $('fresh-run').textContent = 'Start a new conversation'
+    setText($('fresh-run'), 'Start a new conversation')
     showIf('fresh-error', false)
     drawFresh()
     $('fresh').showModal()
@@ -10267,7 +10825,7 @@
   }
 
   function freshError(text) {
-    $('fresh-error').textContent = text
+    setText($('fresh-error'), text)
     showIf('fresh-error', true)
   }
 
@@ -10300,9 +10858,9 @@
         ...(checking ? [el('span', { class: 'spinner', 'aria-hidden': 'true' })] : []),
         (c.unavailable || '') + (checking ? ' Checking again…' : ''))
       showIf('fresh-clipboard-why', !!c.unavailable)
-      $('fresh-clipboard-count').textContent = c.counting ? '(counting…)' : !c.unavailable && c.sent ? '(' + plural(c.sent, 'item') + ' sent)' : ''
+      setText($('fresh-clipboard-count'), c.counting ? '(counting…)' : !c.unavailable && c.sent ? '(' + plural(c.sent, 'item') + ' sent)' : '')
       showIf('fresh-unsent-row', !c.unavailable && (c.counting || c.unsent > 0) && $('fresh-clipboard').checked)
-      $('fresh-unsent-count').textContent = c.counting ? '(counting…)' : '(' + c.unsent + ' waiting to go with your next message)'
+      setText($('fresh-unsent-count'), c.counting ? '(counting…)' : '(' + c.unsent + ' waiting to go with your next message)')
     }
     showIf('fresh-review-row', !!(o && o.review))
     const b = o && o.branch
@@ -10310,23 +10868,23 @@
     if (!b) return
     $('fresh-branch').disabled = !!b.unavailable || !!b.checking
     if (b.unavailable || b.checking) $('fresh-branch').checked = false
-    $('fresh-branch-why').textContent = b.checking ? 'Checking the repository in the sandbox…' : b.unavailable || ''
+    setText($('fresh-branch-why'), b.checking ? 'Checking the repository in the sandbox…' : b.unavailable || '')
     showIf('fresh-branch-why', !!b.unavailable || !!b.checking)
     if (b.checking) { showIf('fresh-branch-details', false); return }
     showIf('fresh-branch-details', $('fresh-branch').checked)
-    $('fresh-from-here-name').textContent = b.current ? '(' + b.current + ')' : '(the detached HEAD)'
+    setText($('fresh-from-here-name'), b.current ? '(' + b.current + ')' : '(the detached HEAD)')
     const def = freshDefault()
     showIf('fresh-from-default-row', !!def)
     // A default branch set for the repository, origin not saying, is
     // branched from as it is here.
-    $('fresh-default-name').textContent = b.defaultSet ? def + ' (local)' : 'origin/' + def
+    setText($('fresh-default-name'), b.defaultSet ? def + ' (local)' : 'origin/' + def)
     $('fresh-from-default').disabled = !!b.dirty || !!b.defaultEmpty
     if ($('fresh-from-default').disabled) $('fresh-from-here').checked = true
-    $('fresh-from-default-why').textContent = b.dirty
+    setText($('fresh-from-default-why'), b.dirty
       ? 'The current branch has uncommitted changes.'
       : b.defaultEmpty
         ? def + ' has no commits yet.'
-        : 'Switching to its files changes them under anything else using this folder: your editor, or an agent in the terminal.'
+        : 'Switching to its files changes them under anything else using this folder: your editor, or an agent in the terminal.')
     const noDefault = !b.default && b.noDefault ? b.noDefault : ''
     showIf('fresh-no-default', !!noDefault)
     if (noDefault && fresh.setterWhy !== noDefault) $('fresh-no-default').replaceChildren(defaultBranchSetter(noDefault, refreshFresh))
@@ -10357,11 +10915,11 @@
     } else if (def && f && f.local) {
       behind = f.behind
     }
-    $('fresh-fetch').textContent = text
+    setText($('fresh-fetch'), text)
     $('fresh-fetch').className = 'note' + (warn ? ' warn-text' : ' muted')
     showIf('fresh-fetch', !!text)
     showIf('fresh-update-row', behind > 0)
-    $('fresh-update-text').textContent = behind > 0 ? 'Local ' + def + ' is ' + plural(behind, 'commit') + ' behind origin: update it too?' : ''
+    setText($('fresh-update-text'), behind > 0 ? 'Local ' + def + ' is ' + plural(behind, 'commit') + ' behind origin: update it too?' : '')
   }
 
   function fetchOrigin() {
@@ -10410,7 +10968,7 @@
     showIf('fresh-error', false)
     fresh.starting = true
     $('fresh-run').disabled = true
-    $('fresh-run').textContent = 'Starting…'
+    setText($('fresh-run'), 'Starting…')
     let res
     try {
       res = await post('/api/conversation/new', body, { timeout: FRESH_START_MS })
@@ -10420,7 +10978,7 @@
       res = { ok: false, body: { error: 'Could not reach vibe.' } }
     }
     fresh.starting = false
-    $('fresh-run').textContent = 'Start a new conversation'
+    setText($('fresh-run'), 'Start a new conversation')
     $('fresh-run').disabled = false
     if (!res.ok) {
       freshError(res.body.error || 'That failed.')

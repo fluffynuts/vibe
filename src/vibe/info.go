@@ -83,6 +83,13 @@ func doInfo(lay layout.Layout, args cliargs.Args, name, target string) error {
 
 // gatherInfo is what --info shows of the sandbox for target, and whether its
 // profile is known; ctx ending gives up on sbx.
+// sbxFailed is gatherInfo's error when sbx itself couldn't list its sandboxes: whether the sandbox is there is then unknown, not
+// that it isn't. Any other error comes before sbx is asked.
+type sbxFailed struct{ err error }
+
+func (e sbxFailed) Error() string { return e.err.Error() }
+func (e sbxFailed) Unwrap() error { return e.err }
+
 func gatherInfo(ctx context.Context, lay layout.Layout, args cliargs.Args, name, target string) (sandboxInfo, bool, error) {
 	profile, err := resolveReInitProfile(lay.Home, args, name, target)
 	if err != nil {
@@ -104,7 +111,7 @@ func gatherInfo(ctx context.Context, lay layout.Layout, args cliargs.Args, name,
 	}
 	statuses, err := sbxrun.List(ctx)
 	if err != nil {
-		return info, false, err
+		return info, false, sbxFailed{err}
 	}
 	sbxKnows.noteList(statuses)
 	for _, s := range statuses {

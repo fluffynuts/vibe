@@ -88,6 +88,9 @@ type AdminAction struct {
 	Backup string `json:"backup,omitempty"`
 	// ForSignIn says it is a restart or rebuild for a sign-in, after which the page checks the agent itself (see signInRestart).
 	ForSignIn bool `json:"forSignIn,omitempty"`
+	// Again says it is the page's Try again of a rebuild whose create failed, leaving no sandbox: the page offers only one, and
+	// after it says how to look further, rather than loop on a create that fails the same way each time.
+	Again bool `json:"again,omitempty"`
 }
 
 // AdminStatus is the sandbox as the Admin tab shows it.
@@ -107,6 +110,9 @@ type AdminStatus struct {
 	// (and "upgrade").
 	Commands map[string]string `json:"commands"`
 	Error    string            `json:"error,omitempty"`
+	// SbxUnknown says Error is sbx's: it didn't answer, so whether the sandbox is there isn't known (Exists is false for want of
+	// an answer). Any other Error came before sbx was asked.
+	SbxUnknown bool `json:"sbxUnknown,omitempty"`
 }
 
 // AdminFeature is a feature a profile can be composed from.
@@ -175,9 +181,11 @@ type adminJob struct {
 	// Warning says the action has run far longer than it should.
 	Warning string `json:"warning,omitempty"`
 	// Cancelled says it was cancelled (the tab's Cancel, or --cancel).
-	Cancelled bool  `json:"cancelled,omitempty"`
-	Started   int64 `json:"started"`
-	Ended     int64 `json:"ended,omitempty"`
+	Cancelled bool `json:"cancelled,omitempty"`
+	// Again is AdminAction.Again: the job is the page's Try again.
+	Again   bool  `json:"again,omitempty"`
+	Started int64 `json:"started"`
+	Ended   int64 `json:"ended,omitempty"`
 }
 
 // admin is the server's side of the tab: the action in hand, and what the
@@ -278,6 +286,7 @@ func (s *Server) beginAdmin(action AdminAction, destructive bool) error {
 	s.startJob(action.Kind, adminWords[action.Kind], adminSlow[action.Kind], func(ctx context.Context, log func(string)) error {
 		return s.cfg.Admin.Do(ctx, action, log)
 	})
+	s.admin.job.Again = action.Again
 	return nil
 }
 

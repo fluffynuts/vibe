@@ -80,6 +80,7 @@ func (s *Server) signInRestart(w http.ResponseWriter, r *http.Request) {
 		Anyway   bool `json:"anyway"`
 		SignedIn bool `json:"signedIn"`
 		Rebuild  bool `json:"rebuild"`
+		Again    bool `json:"again"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, `expected {} or {"anyway": true}, with "signedIn" or "rebuild"`)
@@ -100,7 +101,7 @@ func (s *Server) signInRestart(w http.ResponseWriter, r *http.Request) {
 	if rebuild {
 		kind = AdminReInit
 	}
-	if err := s.beginAdmin(AdminAction{Kind: kind, ForSignIn: true}, true); err != nil {
+	if err := s.beginAdmin(AdminAction{Kind: kind, ForSignIn: true, Again: req.Again && rebuild}, true); err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}

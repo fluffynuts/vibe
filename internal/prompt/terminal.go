@@ -22,6 +22,10 @@ type Terminal struct {
 	// next. A Terminal made by Open ends the process; one without (a test's)
 	// leaves Ctrl-C a cancel.
 	onInterrupt func()
+	// enterRaw, when set, stands in for putting a real terminal into raw
+	// mode, returning what puts it back: a test's Terminal reads its keys
+	// from a buffer and has no terminal to change.
+	enterRaw func() (leave func(), err error)
 }
 
 // exit ends the process; a variable for tests.
@@ -60,6 +64,15 @@ func newTerminal(in, out *os.File, closeFn func()) *Terminal {
 	t := &Terminal{in: in, out: out, closeFn: closeFn}
 	t.onInterrupt = t.exitOnInterrupt
 	return t
+}
+
+// Keyed is a Terminal for tests of code that asks its questions on one: it
+// reads keys, as typed, from keys, then from in (a file with nothing to read
+// ends the questions, as a terminal that has gone does), draws on out, and
+// has no raw mode to enter. Ctrl-C cancels a question rather than ending the
+// process.
+func Keyed(keys string, in, out *os.File) *Terminal {
+	return &Terminal{buf: []byte(keys), in: in, out: out, enterRaw: func() (func(), error) { return func() {}, nil }}
 }
 
 // OpenInput opens the same terminal as Open, for reading only — for a
@@ -101,17 +114,29 @@ func (t *Terminal) ReadMasked() (line string, ok bool) {
 // makeRaw puts the terminal's input into raw mode, returning the function
 // that puts it back.
 func (t *Terminal) makeRaw() (restore func(), err error) {
+	enter := t.enterRaw
+	if enter == nil {
+		enter = t.ttyRaw
+	}
+	leave, err := enter()
+	if err != nil {
+		return nil, err
+	}
+	restore = func() {
+		leave()
+		t.restoreRaw = nil
+	}
+	t.restoreRaw = restore
+	return restore, nil
+}
+
+func (t *Terminal) ttyRaw() (leave func(), err error) {
 	fd := int(t.in.Fd())
 	state, err := term.MakeRaw(fd)
 	if err != nil {
 		return nil, err
 	}
-	restore = func() {
-		term.Restore(fd, state)
-		t.restoreRaw = nil
-	}
-	t.restoreRaw = restore
-	return restore, nil
+	return func() { term.Restore(fd, state) }, nil
 }
 
 // fill reads whatever is waiting on the terminal into t.buf. readChunk is 1

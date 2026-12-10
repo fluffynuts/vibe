@@ -46,7 +46,8 @@ async function reviewPage(before) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } })
   if (before) await before(page)
   await page.addInitScript(() => {
-    const card = () => document.querySelector('.review-file[data-path="a.txt"]')
+    // The card keeps its element when drawn afresh (a smooth scroll to it would be dropped otherwise): its lines are new.
+    const card = () => { const c = document.querySelector('.review-file[data-path="a.txt"]'); return c && c.querySelector(':scope > table') }
     const json = Response.prototype.json
     let landed = 0
     Response.prototype.json = function () {

@@ -2476,6 +2476,47 @@ test("a file's colours redraw its own card, not the others'", async () => {
   } finally { p.close() }
 })
 
+// A file with a comment on it has a reply box in its card: its colours arriving still redraw that card alone (they redrew
+// the whole review, twice for each comment gone to on a 735-file review: a second's stall each time), and a reply box that
+// had focus keeps it.
+test("a commented file's colours redraw its own card, and its reply box keeps focus", async () => {
+  const twoGo = [goDiff[0], { ...goDiff[0], path: 'other.go' }]
+  let release
+  const held = new Promise((resolve) => { release = resolve })
+  const colours = { ...goColours, 'other.go|old': goColours['main.go|old'], 'other.go|new': goColours['main.go|new'] }
+  const review = { ...none, started: '2026-10-16T10:00:00Z', lastId: 1, threads: [{ id: 1, status: 'open', file: 'other.go', line: 2, side: 'new',
+    comments: [{ author: 'agent', body: 'P3: something', at: '2026-10-16T10:00:00Z' }] }] }
+  const p = await openPage({
+    routes: {
+      '/api/state': { sandbox: 'box', sandboxTabs: true, review: true, conversation: true, reviewAt: '', attention: {} },
+      '/api/review': { review, diff: twoGo },
+      '/api/review/highlight': async (call) => {
+        const q = new URLSearchParams(call.query)
+        if (q.get('path') === 'other.go') await held
+        return colours[q.get('path') + '|' + q.get('side')] || {}
+      },
+      '/api/log': { entries: [] },
+    },
+    storage: { 'vibe-companion-tab': 'review' },
+    settled: false,
+  })
+  try {
+    const card = (path) => Array.from(p.$('review-files').querySelectorAll('.review-file')).find((c) => c.dataset.path === path)
+    const coloured = (path) => !!card(path) && !!card(path).querySelector('.hl-kw')
+    for (let i = 0; i < 200 && !coloured('main.go'); i++) await new Promise((resolve) => setImmediate(resolve))
+    assert.ok(coloured('main.go'), 'main.go coloured first')
+    const mainCard = card('main.go')
+    const box = () => card('other.go').querySelector('textarea[data-thread="1"]')
+    assert.ok(box(), "other.go's comment has a reply box")
+    box().focus()
+    release()
+    await p.settle()
+    assert.ok(coloured('other.go'), 'other.go coloured when its colours came')
+    assert.equal(card('main.go'), mainCard, "main.go's card wasn't drawn again for other.go's colours")
+    assert.equal(p.window.document.activeElement, box(), 'the reply box, drawn afresh, has focus still')
+  } finally { p.close() }
+})
+
 // A card drawn afresh takes a selection in it away, mid-drag: one being made when a file's colours come keeps its card
 // as it is, and the colours are drawn once it is let go.
 test("a file's colours wait for a selection in its card to be let go", async () => {
@@ -2504,17 +2545,19 @@ test("a file's colours wait for a selection in its card to be let go", async () 
     assert.ok(cells.length >= 2, 'two lines of code on the new side to select across')
     const sel = p.window.getSelection()
     sel.setBaseAndExtent(cells[0].firstChild, 0, cells[1].firstChild, 1)
+    // The card keeps its element when drawn afresh (a smooth scroll to it would be dropped otherwise): its lines are what's new.
+    const lines = before.querySelector('table')
 
     release()
     await p.settle()
-    assert.equal(card(), before, 'the card was not drawn afresh under the selection')
+    assert.equal(card().querySelector('table'), lines, 'the card was not drawn afresh under the selection')
     assert.ok(!sel.isCollapsed && before.contains(sel.anchorNode), 'the selection is as it was')
     assert.equal(before.querySelector('.hl-kw'), null, 'not coloured yet')
 
     sel.removeAllRanges()
     p.window.document.dispatchEvent(new p.window.Event('selectionchange'))
     await p.settle()
-    assert.notEqual(card(), before, 'drawn afresh once the selection was let go')
+    assert.notEqual(card().querySelector('table'), lines, 'drawn afresh once the selection was let go')
     assert.ok(card().querySelector('.hl-kw'), 'and coloured')
   } finally { p.close() }
 })
@@ -2604,6 +2647,49 @@ test('the comments button opens a pane of every thread over the diff, and closes
     await p.click('review-comments-open')
     pane.dispatchEvent(new p.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     assert.equal(pane.classList.contains('open'), false, 'Escape')
+  } finally { p.close() }
+})
+
+// press is a click as a pointer makes it: pressed down on from, let go on to (a drag, when they differ), the click going to what
+// holds both.
+function press(p, from, to = from) {
+  from.dispatchEvent(new p.window.MouseEvent('pointerdown', { bubbles: true }))
+  let common = from
+  while (!common.contains(to)) common = common.parentNode
+  common.dispatchEvent(new p.window.MouseEvent('click', { bubbles: true }))
+}
+
+test('a click outside the comments pane closes it; one inside it, or a drag from inside to out, does not', async () => {
+  const p = await reviewPage({ review: overlaid, diff: twoFiles })
+  try {
+    await p.click('tab-review')
+    const pane = p.$('review-comments')
+    const outside = p.$('review-files').querySelector('.review-file header')
+    await p.click('review-comments-open')
+    press(p, pane.querySelector('[data-filter="open"]'))
+    press(p, p.$('review-comments-list'))
+    assert.equal(pane.classList.contains('open'), true, 'a click inside')
+    press(p, p.$('review-comments-list').querySelector('.comment-card-said'), outside)
+    assert.equal(pane.classList.contains('open'), true, 'a drag from inside to out, as in selecting a card’s words')
+    press(p, outside)
+    assert.equal(pane.classList.contains('open'), false, 'a click outside')
+    press(p, p.$('review-comments-open'))
+    assert.equal(pane.classList.contains('open'), true, 'the button opens it, once')
+    press(p, p.$('review-comments-open'))
+    assert.equal(pane.classList.contains('open'), false, 'and closes it, once')
+  } finally { p.close() }
+})
+
+test('Escape closes the comments pane and puts you back on its button', async () => {
+  const p = await reviewPage({ review: overlaid, diff: twoFiles })
+  try {
+    await p.click('tab-review')
+    await p.click('review-comments-open')
+    const card = p.$('review-comments-list').querySelector('.comment-card')
+    assert.equal(p.window.document.activeElement, card)
+    card.dispatchEvent(new p.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    assert.equal(p.$('review-comments').classList.contains('open'), false)
+    assert.equal(p.window.document.activeElement, p.$('review-comments-open'))
   } finally { p.close() }
 })
 

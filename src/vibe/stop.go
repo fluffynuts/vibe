@@ -10,7 +10,7 @@ import (
 )
 
 func doStop(vibeHome, name, target string, force bool) error {
-	if err := endVibes(vibeHome, running.Claims(vibeHome, target), "the sandbox was left running"); err != nil {
+	if err := stopFolder(vibeHome, name, target, running.Claims(vibeHome, target), force); err != nil {
 		return err
 	}
 	code, err := stopSandbox(sbxStopper, name, target, force)
@@ -19,6 +19,15 @@ func doStop(vibeHome, name, target string, force bool) error {
 	}
 	os.Exit(code)
 	return nil
+}
+
+// stopFolder is --stop's first half: the vibes among claims, attached to target's sandbox name, are ended, asking
+// first (as --restart does) when that would interrupt something, unless force.
+func stopFolder(vibeHome, name, target string, claims []running.Claim, force bool) error {
+	if err := askBeforeEnding(vibeHome, name, target, claims, force, "stop", "stopping", "stopped", "Stop anyway?"); err != nil {
+		return err
+	}
+	return endVibes(vibeHome, claims, "the sandbox was left running")
 }
 
 // endVibes ends each vibe among claims, terminal or headless, saving its

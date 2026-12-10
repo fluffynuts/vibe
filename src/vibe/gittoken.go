@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"vibe/internal/browser"
 	"vibe/internal/cliargs"
 	"vibe/internal/gittoken"
 	"vibe/internal/pathresolve"
@@ -463,7 +462,7 @@ func openTokenPageFor(tokenName, description, owner string, days int, repos []st
 	waitForEnter("press enter to open the page")
 	u := gittoken.NewTokenURL(tokenName, description, owner, days)
 	note("make the token on GitHub: %s", u)
-	if !browser.Open(u) {
+	if !openBrowser(u) {
 		note("  (no browser to open it in from here — open the URL above yourself)")
 	}
 }
@@ -534,7 +533,7 @@ func waitForEnter(question string) {
 // repositories and permissions, so there's nothing to pick again.
 func openRenewPage(tokenName string) {
 	note("renew the token on GitHub: %s", gittoken.TokensPageURL)
-	if !browser.Open(gittoken.TokensPageURL) {
+	if !openBrowser(gittoken.TokensPageURL) {
 		note("  (no browser to open it in from here — open the URL above yourself)")
 	}
 	note("  click the token (if vibe sent you to make it, it's called %q),", tokenName)
@@ -963,7 +962,7 @@ func doGitToken(vibeHome string, args cliargs.Args, name, target string) error {
 	if args.GitTokenEnv != "" && args.NoGitToken {
 		return fmt.Errorf("--git-token-env and --no-git-token contradict each other")
 	}
-	if exists, err := sbxrun.Exists(name); err != nil {
+	if exists, err := sandboxExists(name); err != nil {
 		return err
 	} else if !exists {
 		return fmt.Errorf("no sandbox '%s' yet — running vibe here creates one, and asks about a token as it does", name)

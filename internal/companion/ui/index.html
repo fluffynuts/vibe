@@ -107,7 +107,12 @@
           <div id="convo-blocked" class="notice" role="status" hidden>
             <span id="convo-blocked-text"></span>
             <button type="button" id="convo-blocked-open">Open the Network log</button>
-            <button type="button" id="convo-blocked-dismiss" class="ghost" title="Don't tell me again about these hosts">Dismiss</button>
+            <span class="split-wrap">
+              <button type="button" id="convo-blocked-dismiss" class="ghost" title="Don't tell me again about these hosts, in this sandbox">Dismiss</button><button type="button" id="convo-blocked-more" class="ghost split-more" aria-haspopup="menu" aria-expanded="false" aria-controls="convo-blocked-menu" aria-label="More ways to dismiss" title="More ways to dismiss" hidden>▾</button>
+              <div id="convo-blocked-menu" class="split-menu" role="menu" aria-label="More ways to dismiss" hidden>
+                <button type="button" role="menuitem" id="convo-blocked-never" title="vibe keeps these hosts for every sandbox: they stay blocked, and the Network log tab still lists them, with Tell me again">Never tell me about these, in any sandbox</button>
+              </div>
+            </span>
           </div>
           <div class="convo-log-wrap">
             <div id="convo-log" class="convo-log" role="log" aria-live="polite"></div>
@@ -261,6 +266,16 @@
         <span id="review-stale" class="review-stale" role="status" hidden>The code has changed since this was loaded.</span>
         <span id="review-held" class="review-stale" role="status" hidden>A newer review is waiting: leave the comment box to see it, or <button type="button" id="review-switch" class="ghost">switch now</button>.</span>
         <button type="button" id="review-refresh" class="ghost" title="Work out the diff afresh">Refresh</button>
+        <button type="button" id="review-find-open" class="ghost review-find-open" title="Find in the diff (F3): the browser's own find sees only the files drawn so far" aria-label="Find in the diff">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><path d="M10 10l4.5 4.5"/></svg>
+        </button>
+        <span id="review-find" class="review-find" role="search" hidden>
+          <input id="review-find-input" type="search" autocomplete="off" aria-label="Find in the diff" placeholder="Find in the diff">
+          <span id="review-find-count" class="muted" role="status"></span>
+          <button type="button" id="review-find-prev" class="small ghost" title="Previous match (Shift+Enter)" aria-label="Previous match">&#9650;</button>
+          <button type="button" id="review-find-next" class="small ghost" title="Next match (Enter, F3)" aria-label="Next match">&#9660;</button>
+          <button type="button" id="review-find-close" class="small ghost" title="Close (Escape)" aria-label="Close the search">&#10005;</button>
+        </span>
         <button type="button" id="review-comments-open" class="review-comments-open" aria-controls="review-comments" aria-expanded="false" hidden
             title="All the comments, in a pane over the diff"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h11v8h-5l-3 3v-3h-3z"/></svg><span id="review-comments-count">0</span></button>
         </div>
@@ -380,6 +395,7 @@
         <section class="card" id="admin-job-card" aria-labelledby="admin-job-h" hidden>
           <h2 id="admin-job-h" tabindex="-1">Last action <span id="admin-job-state" class="pill"></span></h2>
           <pre id="admin-job" class="info log" role="log" aria-live="polite"></pre>
+          <div id="admin-job-again" class="note" hidden></div>
           <div class="bar"><button type="button" id="admin-cancel" class="danger" hidden>Cancel</button></div>
         </section>
 
@@ -618,6 +634,7 @@
       <button type="button" id="file-view-copy" class="ghost small" title="Copy the file" aria-label="Copy the file" hidden></button>
       <button type="button" id="file-view-close" class="ghost small" title="Close (Escape)" aria-label="Close"></button>
     </header>
+    <div id="file-view-part" class="file-view-part" hidden></div>
     <div id="file-view-body"></div>
   </dialog>
 

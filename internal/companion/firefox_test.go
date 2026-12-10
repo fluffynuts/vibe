@@ -163,3 +163,117 @@ func commentsPaneFixture(t *testing.T) string {
 	do(review.Request{Op: "comment", File: "short.txt", Line: 2, Body: "a short one, nothing waiting on you"}, review.User)
 	return servePage(t, dir, store)
 }
+
+// TestABigReviewInFirefox runs uitest/bigreview.firefox.test.js: a review of 200 changed files, which draws only the
+// lines of the files near the screen (and of those with comments), in a real Firefox, where scrolling and layout are
+// real. Three of the files have a comment from the agent.
+func TestABigReviewInFirefox(t *testing.T) {
+	node := needFirefox(t)
+	url := bigReviewFixture(t)
+
+	cmd := exec.Command(node, "--test", "bigreview.firefox.test.js")
+	cmd.Dir = "uitest"
+	cmd.Env = append(os.Environ(), "VIBE_PAGE_URL="+url)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("node --test uitest/bigreview.firefox.test.js failed: %v\n%s", err, out)
+	}
+}
+
+// bigReviewFixture serves the page for a repository of 200 files of 40 lines, every tenth line of each changed, and the
+// agent's comments on files 0, 100 and 109, and gives its address. 109 is in dir09, the last folder, about ten files from
+// the end: the page can't scroll the last file's comment up to the bar, so it's no test of landing on one.
+func bigReviewFixture(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	const files = 200
+	path := func(i int) string { return fmt.Sprintf("src/dir%02d/file%04d.go", i%10, i) }
+	content := func(i int, changed bool) string {
+		var lines []string
+		for n := 1; n <= 40; n++ {
+			l := fmt.Sprintf("line %d of file %d", n, i)
+			if changed && n%10 == 0 {
+				l += " changed"
+			}
+			lines = append(lines, l)
+		}
+		return strings.Join(lines, "\n") + "\n"
+	}
+	write := func(changed bool) {
+		for i := 0; i < files; i++ {
+			p := filepath.Join(dir, path(i))
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(content(i, changed)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	write(false)
+	gitIn(t, dir, "init", "-q", "-b", "main")
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "-m", "start")
+	write(true)
+	store := review.NewStore(t.TempDir())
+	if _, err := store.Do(review.Request{Op: "start"}, review.User); err != nil {
+		t.Fatal(err)
+	}
+	for _, i := range []int{0, 100, 109} {
+		if _, err := store.Do(review.Request{Op: "comment", File: path(i), Line: 20, Body: fmt.Sprintf("P2: on file %d", i)}, review.Agent); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return servePage(t, dir, store)
+}
+
+// TestANearCommentInFirefox runs uitest/nearcomment.firefox.test.js: going to a comment a little way down, past a file not
+// drawn yet whose long lines wrap, which is drawn taller than its place was reckoned on the way. The repository has a.go
+// (120 changed lines), long.txt (8 lines of 2,000 characters each), target.go, with the agent's comment on its first line, and
+// z.go after it, so the page can scroll target.go up to the bar.
+func TestANearCommentInFirefox(t *testing.T) {
+	node := needFirefox(t)
+	dir := t.TempDir()
+	numbered := func(prefix string, n, width int) string {
+		var lines []string
+		for i := 1; i <= n; i++ {
+			l := fmt.Sprintf("%s line %d ", prefix, i)
+			lines = append(lines, l+strings.Repeat("wrap me ", max(0, width-len(l))/8))
+		}
+		return strings.Join(lines, "\n") + "\n"
+	}
+	write := func(prefix string) {
+		for name, content := range map[string]string{
+			"a.go":      numbered(prefix+" a", 120, 0),
+			"long.txt":  numbered(prefix+" long", 8, 2000),
+			"target.go": numbered(prefix+" target", 40, 0),
+			"z.go":      numbered(prefix+" z", 200, 0),
+		} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	write("old")
+	gitIn(t, dir, "init", "-q", "-b", "main")
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "-m", "start")
+	write("new")
+	store := review.NewStore(t.TempDir())
+	for _, req := range []review.Request{{Op: "start"}, {Op: "comment", File: "target.go", Line: 1, Body: "P2: near, past a file that wraps"}} {
+		who := review.User
+		if req.Op == "comment" {
+			who = review.Agent
+		}
+		if _, err := store.Do(req, who); err != nil {
+			t.Fatal(err)
+		}
+	}
+	url := servePage(t, dir, store)
+
+	cmd := exec.Command(node, "--test", "nearcomment.firefox.test.js")
+	cmd.Dir = "uitest"
+	cmd.Env = append(os.Environ(), "VIBE_PAGE_URL="+url)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("node --test uitest/nearcomment.firefox.test.js failed: %v\n%s", err, out)
+	}
+}

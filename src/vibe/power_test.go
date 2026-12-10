@@ -22,9 +22,9 @@ func powerStandIns(t *testing.T, claims []running.Claim, answering, known bool) 
 	t.Helper()
 	lay := updateLayout(t)
 	rec := sandboxRecord(t, lay, "box", "p")
-	old := agentAnswering
-	t.Cleanup(func() { agentAnswering = old })
-	agentAnswering = func(string, string) (bool, bool) { return answering, known }
+	old := agentActivity
+	t.Cleanup(func() { agentActivity = old })
+	agentActivity = func(string, string) (agentWork, bool) { return agentWork{Answering: answering}, known }
 	d := &powerDesk{lay: lay, claims: func(string, string) []running.Claim { return claims }, outOfDate: func(state.Instance) string { return "" }}
 	// An action's end is noted in the test's folder after Do returns: waited for before the folder is taken away (registered after it, so run before).
 	t.Cleanup(d.waiting.Wait)
@@ -52,6 +52,17 @@ func TestAnAgentPartWayThroughATurnIsWhatStoppingWouldCutOff(t *testing.T) {
 	for _, a := range []string{companion.PowerStop, companion.PowerRestart} {
 		got := d.Check("box").Actions[a]
 		if !got.OK || len(got.Warns) != 1 || !strings.Contains(got.Warns[0], "part-way through a turn") {
+			t.Errorf("%s: %+v", a, got)
+		}
+	}
+}
+
+func TestBackgroundWorkIsWhatStoppingOrRestartingWouldEnd(t *testing.T) {
+	d, _, _ := powerStandIns(t, []running.Claim{{PID: 7, Headless: true}}, false, true)
+	agentActivity = func(string, string) (agentWork, bool) { return agentWork{Background: 1}, true }
+	for _, a := range []string{companion.PowerStop, companion.PowerRestart} {
+		got := d.Check("box").Actions[a]
+		if !got.OK || len(got.Warns) != 1 || !strings.Contains(got.Warns[0], "1 task running in the background") {
 			t.Errorf("%s: %+v", a, got)
 		}
 	}

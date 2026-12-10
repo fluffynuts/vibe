@@ -11,8 +11,8 @@ import (
 	"syscall"
 
 	"vibe/internal/backup"
-	"vibe/internal/browser"
 	"vibe/internal/companion"
+	"vibe/internal/folderbranch"
 	"vibe/internal/layout"
 	agentmem "vibe/internal/memory"
 	"vibe/internal/pathresolve"
@@ -370,6 +370,19 @@ func (m *companionManager) takeStock() (inventory, error) {
 	return inv, err
 }
 
+// Branches is what each sandbox's folder has checked out, from vibe's records alone: no sbx, which can be slow.
+func (m *companionManager) Branches() (map[string]folderbranch.Branch, error) {
+	insts, err := state.List(m.lay.Home)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]folderbranch.Branch{}
+	for _, inst := range insts {
+		out[pickSandbox+inst.Name] = folderbranch.Of(inst.Target)
+	}
+	return out, nil
+}
+
 func (m *companionManager) Inventory() companion.ManageInventory {
 	out := companion.ManageInventory{Profiles: []companion.ManageProfile{}, Unknown: []companion.ManageUnknown{}}
 	inv, err := m.takeStock()
@@ -469,7 +482,7 @@ func doManage(lay layout.Layout) error {
 	if served {
 		note("the Profiles page is already being served by another vibe: %s", url)
 		if mode == companionOpen {
-			browser.Open(url)
+			openBrowser(url)
 		}
 		return nil
 	}
@@ -479,7 +492,7 @@ func doManage(lay layout.Layout) error {
 	}
 	defer srv.Close()
 	note("Profiles page: %s", url)
-	if mode == companionOpen && !browser.Open(url) {
+	if mode == companionOpen && !openBrowser(url) {
 		note("no browser to open it in from here — open the URL above yourself")
 	}
 	note("serving it until Ctrl-C")

@@ -179,10 +179,8 @@ func TestCtrlCIsReportedAsItIsReadAndOtherKeysAreNot(t *testing.T) {
 }
 
 func TestTheMaskedLineAndTheCountdownReportCtrlCThroughReadByte(t *testing.T) {
-	// This runs the masked line and the countdown's key read. Select, MultiSelect,
-	// Reorder and Filter need a real terminal (raw mode) and aren't run here; they
-	// read their keys with the same readByte, which is why one handler there ends
-	// the process for all of them.
+	// The menus read their keys with the same readByte, which is why one
+	// handler there ends the process for all of them.
 	interrupted := 0
 	term := &Terminal{buf: []byte("ab\x03"), in: emptyFile(t), onInterrupt: func() { interrupted++ }}
 	var echo strings.Builder

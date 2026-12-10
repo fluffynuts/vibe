@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"vibe/internal/browser"
 	"vibe/internal/claudetheme"
 	"vibe/internal/cliargs"
 	"vibe/internal/companion"
@@ -23,6 +22,7 @@ import (
 	"vibe/internal/pathresolve"
 	"vibe/internal/policy"
 	"vibe/internal/portalloc"
+	"vibe/internal/quiethosts"
 	"vibe/internal/review"
 	"vibe/internal/sbxrun"
 	"vibe/internal/state"
@@ -531,6 +531,7 @@ func startCompanion(lay layout.Layout, args cliargs.Args, name string) (stop fun
 		Power:                  &powerDesk{lay: lay, own: name},
 		ThemeColor:             themeColorOf(theme),
 		Themes:                 themePickerOf(theme),
+		QuietHosts:             quietHostsIn(vibeHome),
 		KeepAwake:              keepAwakeFor(name),
 		SbxSignedOut:           sbxrun.NotSignedInSeen,
 		Log:                    func(line string) { note("%s", line) },
@@ -540,7 +541,7 @@ func startCompanion(lay layout.Layout, args cliargs.Args, name string) (stop fun
 		return stop, false, cancel, nil
 	}
 	note("companion page: %s", srv.URL())
-	if mode == companionOpen && !browser.Open(srv.URL()) {
+	if mode == companionOpen && !openBrowser(srv.URL()) {
 		note("companion: no browser to open it in from here — open the URL above yourself")
 	}
 	return func() { srv.Close() }, true, srv.Cancel, authors
@@ -814,4 +815,12 @@ func packageDesk(desk *packagereq.Desk) companion.PackageDesk {
 		return nil
 	}
 	return desk
+}
+
+// quietHostsIn is the hosts never told of as blocked, kept in vibeHome for every sandbox's page.
+type quietHostsIn string
+
+func (h quietHostsIn) Load() ([]string, error) { return quiethosts.Load(string(h)) }
+func (h quietHostsIn) Change(add, remove []string) error {
+	return quiethosts.Change(string(h), add, remove)
 }

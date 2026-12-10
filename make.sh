@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # vibe — build, test and tidy the CLI, for machines without make.
-# Mirrors the Makefile: ./make.sh [build|test|vet|fmt-check|check|clean|dist|help]... (default: build)
+# Mirrors the Makefile: ./make.sh [build|test|vet|fmt-check|check|clean|dist|dist-linux|dist-windows|dist-macos|help]... (default: build)
 #
 # The binary resolves its bundle (defaults/, profiles/, config.yaml,
 # settings.yaml) relative to its own location, so it is built into the repo
@@ -102,6 +102,12 @@ target_dist() {
   echo "dist/$name.zip"
 }
 
+# dist-linux, dist-windows and dist-macos are dist for one platform, for the common machine of its kind (macOS: Apple silicon), or
+# for GOARCH when it is set.
+target_dist_linux() { GOOS=linux GOARCH="${GOARCH:-amd64}" target_dist; }
+target_dist_windows() { GOOS=windows GOARCH="${GOARCH:-amd64}" target_dist; }
+target_dist_macos() { GOOS=darwin GOARCH="${GOARCH:-arm64}" target_dist; }
+
 target_clean() {
   echo "rm -f $BINARY"
   rm -f "$BINARY"
@@ -119,6 +125,9 @@ TARGETS=(
   "fmt-check:check formatting (gofmt), changing nothing: fails if a file would change"
   "check:run the formatting check, vet and tests"
   "dist:build a release zip file in dist/"
+  "dist-linux:build a release zip for Linux in dist/ (amd64, or GOARCH)"
+  "dist-windows:build a release zip for Windows in dist/ (amd64, or GOARCH)"
+  "dist-macos:build a release zip for macOS in dist/ (arm64: Apple silicon, or GOARCH)"
   "clean:remove vibe binary and dist/ folder"
   "help:this help"
 )

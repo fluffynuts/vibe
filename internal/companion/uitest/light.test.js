@@ -100,3 +100,30 @@ test('a screen reader is told what the light says', async () => {
     assert.equal(light.getAttribute('aria-label'), light.title)
   } finally { p.close() }
 })
+
+// dotOf is the dot drawn on the tab's icon: 'working' (grey, pulsing), 'done' (blue) or '' (none).
+function dotOf(p) {
+  const svg = decodeURIComponent(p.$('favicon').href.replace(/^data:image\/svg\+xml,/, ''))
+  if (/#5f6368|#b0b3b8/.test(svg)) return 'working'
+  if (/#1d9bd8/.test(svg)) return 'done'
+  return ''
+}
+
+test('the tab\'s icon pulses while the agent has work running in the background, as it does while it answers', async () => {
+  const p = await lightPage({ running: false, background: true })
+  try { assert.equal(dotOf(p), 'working') } finally { p.close() }
+})
+
+test('the icon says the agent is done only once what it left running in the background has ended too', async () => {
+  const p = await lightPage({ running: true })
+  try {
+    p.window.document.hasFocus = () => false
+    assert.equal(dotOf(p), 'working')
+    p.at.agent = { running: false, background: true }
+    await p.every('pollConversation')
+    assert.equal(dotOf(p), 'working', 'still busy in the background')
+    p.at.agent = { running: false }
+    await p.every('pollConversation')
+    assert.equal(dotOf(p), 'done', 'the page is not being looked at, so the finished dot shows')
+  } finally { p.close() }
+})

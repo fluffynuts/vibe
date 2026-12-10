@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"vibe/internal/companion"
 	"vibe/internal/layout"
 	"vibe/internal/sbxrun"
+	"vibe/internal/sbxtest"
 	"vibe/internal/state"
 )
 
@@ -461,5 +463,31 @@ func TestAVibeThatWontEndLeavesThePagesSandboxRunningAndSaysSo(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(calls); strings.Contains(string(data), "stop busy") {
 		t.Error("the sandbox was stopped though its vibe didn't end")
+	}
+}
+
+// The branches on the Profiles tab's rows come from vibe's records and the folders alone: sbx (stood in for by one that leaves a
+// mark when run) is never asked, as it can be slow.
+func TestTheProfilesTabsBranchesAskNoSbx(t *testing.T) {
+	lay := updateLayout(t)
+	repo := t.TempDir()
+	if out, err := exec.Command("git", "-C", repo, "init", "-q", "-b", "feat/x").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	record(t, lay, "box", "p", repo)
+	record(t, lay, "other", "p", filepath.Join(t.TempDir(), "gone"))
+	record(t, lay, "plain", "p", t.TempDir())
+	asked := filepath.Join(t.TempDir(), "sbx-asked")
+	sbxtest.OnPath(t, "touch '"+asked+"'\nexit 1\n")
+	m := &companionManager{lay: lay, own: "box"}
+	got, err := m.Branches()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(asked); err == nil {
+		t.Error("sbx was asked")
+	}
+	if got["sandbox:box"].Name != "feat/x" || !got["sandbox:other"].Gone || !got["sandbox:plain"].NotRepo || len(got) != 3 {
+		t.Errorf("branches = %+v", got)
 	}
 }
