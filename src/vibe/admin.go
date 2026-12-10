@@ -64,6 +64,7 @@ func (a *companionAdmin) Status() companion.AdminStatus {
 	st.Exists, st.Running, st.Profile, st.Guided = info.exists, info.running, info.profile, info.guided
 	if err != nil {
 		st.Error = err.Error()
+		st.SbxUnknown = ctx.Err() != nil || errors.As(err, new(sbxFailed))
 	}
 	if info.guided {
 		offered := offeredFor(a.lay, a.lay.Features(), info.agent, info.features)

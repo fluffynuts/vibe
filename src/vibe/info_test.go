@@ -2,12 +2,14 @@ package main
 
 import (
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"vibe/internal/layout"
+	"vibe/internal/sbxtest"
 	"vibe/internal/state"
 )
 
@@ -220,5 +222,28 @@ func TestTheAdminTabDoesntShowThePagesOwnAddress(t *testing.T) {
 	shown := a.Status().Info
 	if strings.Contains(shown, token) || strings.Contains(shown, "ssh -N") {
 		t.Errorf("the Admin tab shows the page's address or the ssh line:\n%s", shown)
+	}
+}
+
+// The Admin tab's status says sbx's state is unknown only when sbx itself failed: an error from before sbx is asked (a profile
+// whose settings won't load, say) leaves exists false only because nobody asked, and isn't sbx's to look into.
+func TestTheAdminTabSaysSbxIsUnknownOnlyWhenSbxItselfFailed(t *testing.T) {
+	lay := updateLayout(t)
+	inst := sandboxRecord(t, lay, "box", "p").inst
+	a := &companionAdmin{lay: lay, name: "box", target: inst.Target}
+
+	sbxtest.OnPath(t, "echo 'cannot connect to the Docker daemon' >&2\nexit 1\n")
+	if st := a.Status(); st.Error == "" || !st.SbxUnknown {
+		t.Errorf("sbx failing: error %q, sbxUnknown %v; want an error, and sbx unknown", st.Error, st.SbxUnknown)
+	}
+
+	loggingSbx(t, "box stopped\\n")
+	if st := a.Status(); st.Error != "" || st.SbxUnknown || !st.Exists {
+		t.Errorf("sbx answering: %+v", st)
+	}
+
+	writeFile(t, filepath.Join(lay.ProfileDir("p"), "config.yaml"), "agent: [\n")
+	if st := a.Status(); st.Error == "" || st.SbxUnknown {
+		t.Errorf("a profile that won't load: error %q, sbxUnknown %v; want an error, and sbx not blamed", st.Error, st.SbxUnknown)
 	}
 }

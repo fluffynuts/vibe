@@ -59,9 +59,13 @@ test('a rebuild that failed with the sandbox still there, or one cancelled, offe
 
 // SBX_STUCK is the status when sbx didn't answer: vibe can't tell whether the sandbox is there, and says exists false.
 const SBX_STUCK = "sbx didn't answer within 20s, so the sandbox's state is unknown — 'sbx ls' in a terminal shows whether sbx itself is stuck"
+// KIT_BROKEN is a status error from before sbx is asked: exists is false only because nobody asked.
+const KIT_BROKEN = "profile 'p': reading its kit: kit.yaml: line 3: mapping values are not allowed here"
+const SBX_STUCK_STATUS = { error: SBX_STUCK, sbxUnknown: true }
+const KIT_BROKEN_STATUS = { error: KIT_BROKEN }
 
 test("a rebuild that failed while sbx isn't answering offers no Try again, says vibe can't tell, and offers it once sbx says there's no sandbox", async () => {
-  const p = await adminPage(failedRebuild(), false, { exists: false, running: false, profile: 'p', commands: {}, error: SBX_STUCK })
+  const p = await adminPage(failedRebuild(), false, { exists: false, running: false, profile: 'p', commands: {}, error: SBX_STUCK, sbxUnknown: true })
   try {
     const again = p.$('admin-job-again')
     assert.equal(again.hidden, false)
@@ -76,14 +80,14 @@ test("a rebuild that failed while sbx isn't answering offers no Try again, says 
 })
 
 // signingInRebuild is the sign-in card, after a sign-in, with a host whose rebuild for it ends as jobs says, in turn; with
-// stuck, sbx isn't answering after it.
-async function signingInRebuild(jobs, stuck = false) {
+// after, the status after it has an error: sbx not answering (SBX_STUCK_STATUS), or another (KIT_BROKEN_STATUS).
+async function signingInRebuild(jobs, after = null) {
   const host = { restarts: [], signInJob: { kind: '', running: false, done: false, ok: false, lines: [] } }
   const p = await openPage({
     routes: {
       '/api/state': () => ({ sandbox: 'box', sandboxTabs: true, conversation: true, admin: true, signin: true, signinStart: true,
         signinTrial: true, agentTrial: { state: 'refused', detail: 'refused' }, attention: {} }),
-      '/api/admin': () => ({ status: { exists: !host.restarts.length && !stuck, running: false, profile: 'p', commands: {}, ...(stuck && host.restarts.length ? { error: SBX_STUCK } : {}) },
+      '/api/admin': () => ({ status: { exists: !host.restarts.length && !after, running: false, profile: 'p', commands: {}, ...(after && host.restarts.length ? after : {}) },
         job: host.restarts.length ? jobs[host.restarts.length - 1] : null, upgrades: {} }),
       '/api/signin': () => ({ agent: 'claude', docker: { state: 'signed-in', manual: [] }, agentSignIn: { state: 'refused', detail: 'refused', manual: [] } }),
       '/api/signin/start': (call) => { host.signInJob = { kind: call.body.kind, running: true, done: false, ok: false, lines: [] }; return host.signInJob },
@@ -118,12 +122,32 @@ test("a sign-in's rebuild that left no sandbox offers Try again below the card, 
 })
 
 test("a sign-in's rebuild that failed while sbx isn't answering offers no Try again, and says where it will be", async () => {
-  const p = await signingInRebuild([failedRebuild({ forSignIn: true })], true)
+  const p = await signingInRebuild([failedRebuild({ forSignIn: true })], SBX_STUCK_STATUS)
   try {
     const status = p.$('signin-status')
     assert.equal(p.button('Try again', status), undefined)
     assert.match(status.textContent, /can't tell whether the sandbox is there/)
     assert.match(status.textContent, /Admin tab/)
     assert.doesNotMatch(status.textContent, /there is none now/)
+  } finally { p.close() }
+})
+
+test("a rebuild that failed with an error that isn't sbx's says that error, and nothing of sbx", async () => {
+  const p = await adminPage(failedRebuild(), false, { exists: false, running: false, profile: 'p', commands: {}, error: KIT_BROKEN })
+  try {
+    assert.equal(p.$('admin-job-again').hidden, true, 'offered Try again, or said vibe can\'t tell, for a broken kit')
+    assert.equal(p.$('admin-error').hidden, false)
+    assert.equal(p.$('admin-error').textContent, KIT_BROKEN)
+  } finally { p.close() }
+})
+
+test("a sign-in's rebuild that failed with an error that isn't sbx's offers no Try again, and doesn't blame sbx", async () => {
+  const p = await signingInRebuild([failedRebuild({ forSignIn: true })], KIT_BROKEN_STATUS)
+  try {
+    const status = p.$('signin-status')
+    assert.equal(p.button('Try again', status), undefined)
+    assert.doesNotMatch(status.textContent, /sbx isn't answering|can't tell whether the sandbox is there/)
+    assert.match(status.textContent, /The rebuild failed: /)
+    assert.match(status.textContent, /Admin tab/)
   } finally { p.close() }
 })

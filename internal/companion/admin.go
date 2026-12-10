@@ -110,6 +110,9 @@ type AdminStatus struct {
 	// (and "upgrade").
 	Commands map[string]string `json:"commands"`
 	Error    string            `json:"error,omitempty"`
+	// SbxUnknown says Error is sbx's: it didn't answer, so whether the sandbox is there isn't known (Exists is false for want of
+	// an answer). Any other Error came before sbx was asked.
+	SbxUnknown bool `json:"sbxUnknown,omitempty"`
 }
 
 // AdminFeature is a feature a profile can be composed from.

@@ -4594,7 +4594,8 @@
   // SBX_UNKNOWN is what is said of a rebuild that failed while sbx isn't answering: Try again waits for an answer.
   const SBX_UNKNOWN = "vibe can't tell whether the sandbox is there: sbx isn't answering (`sbx ls` in a terminal shows whether sbx itself is stuck)."
 
-  // sandboxGone says the admin status st found no sandbox: sbx answered, and has none. One sbx didn't answer says exists false too.
+  // sandboxGone says the admin status st found no sandbox: sbx answered, and has none. A status with an error says exists false
+  // too: sbx didn't answer (st.sbxUnknown), or the error came before it was asked (st.error alone, which the Admin tab shows).
   const sandboxGone = (st) => !!st && !st.error && st.exists === false
 
   const lookFurther = (where) => "It isn't offered again, as a create that fails the same way twice is likely to go on failing: " + where +
@@ -4618,7 +4619,7 @@
           // didn't answer, so whether it is there isn't known.
           if (!(job && job.running)) {
             const st = res.body.status
-            return job ? Object.assign({ gone: sandboxGone(st), unknown: !!st && !!st.error }, job) : null
+            return job ? Object.assign({ gone: sandboxGone(st), unknown: !!st && !!st.sbxUnknown }, job) : null
           }
           if (job.warning) signInProblem(job.warning)
         } else unanswered++
@@ -5476,7 +5477,7 @@
     const box = $('admin-job-again')
     const failed = !!job && !job.running && !!job.error && !job.cancelled && job.kind === 'reinit'
     const gone = failed && sandboxGone(st)
-    const unknown = failed && !!st.error
+    const unknown = failed && !!st.sbxUnknown
     box.hidden = !gone && !unknown
     const drawn = gone || unknown ? job.started + '|' + !!job.again + '|' + gone : ''
     if (drawn === box.dataset.drawn) return
