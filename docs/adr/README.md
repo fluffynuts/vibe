@@ -44,3 +44,7 @@ where there is something to say. A decision that is later changed gets a note in
 | [2026-11-26-activity](2026-11-26-activity.md) | The Activity tab: time per repository and branch for a timesheet, measured by vibe and estimated from git; Needs attention |
 | [2026-11-26-windows-hidden-processes](2026-11-26-windows-hidden-processes.md) | On Windows, what a vibe with no console starts opens no window (internal/proc); commands in the sandbox use the folder where sbx mounted it (/c/Users/...) |
 | [2026-11-30-rebuild-reason](2026-11-30-rebuild-reason.md) | A rebuild says what changed: the parts a sandbox was built from, kept beside its fingerprint, listed as added, changed and removed |
+| [2026-12-09-review-tab-large-diffs](2026-12-09-review-tab-large-diffs.md) | The Review tab with a large diff: lines drawn near the screen, a card redrawn alone, the tab's own search |
+| [2026-12-09-file-viewer-pictures-and-why](2026-12-09-file-viewer-pictures-and-why.md) | The file viewer shows pictures; every file the agent names says what it is, and offers what it can |
+| [2026-12-09-page-small-wins](2026-12-09-page-small-wins.md) | Try again after a failed rebuild, branches on the Profiles rows, the comments pane, stopping asks first, text that stays selectable |
+| [2026-12-10-quiet-hosts](2026-12-10-quiet-hosts.md) | Blocked hosts the user is never told of, in any sandbox |
