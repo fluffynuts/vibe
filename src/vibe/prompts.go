@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	"vibe/internal/browser"
 	"vibe/internal/prompt"
 )
 
@@ -17,6 +18,10 @@ var (
 	openTerminal      = prompt.Open
 	openTerminalInput = prompt.OpenInput
 )
+
+// openBrowser opens a URL in the user's browser (see browser.Open); tests
+// stand in for it, so none of them opens one.
+var openBrowser = browser.Open
 
 // ttyReader opens whatever this process can ask a question on: the
 // terminal itself (/dev/tty, or the Windows console), so a redirected stdin

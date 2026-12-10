@@ -11,7 +11,6 @@ import (
 	"syscall"
 
 	"vibe/internal/backup"
-	"vibe/internal/browser"
 	"vibe/internal/companion"
 	"vibe/internal/folderbranch"
 	"vibe/internal/layout"
@@ -483,7 +482,7 @@ func doManage(lay layout.Layout) error {
 	if served {
 		note("the Profiles page is already being served by another vibe: %s", url)
 		if mode == companionOpen {
-			browser.Open(url)
+			openBrowser(url)
 		}
 		return nil
 	}
@@ -493,7 +492,7 @@ func doManage(lay layout.Layout) error {
 	}
 	defer srv.Close()
 	note("Profiles page: %s", url)
-	if mode == companionOpen && !browser.Open(url) {
+	if mode == companionOpen && !openBrowser(url) {
 		note("no browser to open it in from here — open the URL above yourself")
 	}
 	note("serving it until Ctrl-C")

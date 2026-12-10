@@ -29,6 +29,8 @@ func TestMain(m *testing.M) {
 	installedVibeVersion = func() string { return "" }
 	openTerminal = func() (*prompt.Terminal, bool) { return nil, false }
 	openTerminalInput = func() (*os.File, func(), bool) { return nil, func() {}, false }
+	// No test opens a browser: the URL is noted, as where there's none.
+	openBrowser = func(string) bool { return false }
 	// And on the same machine, whatever it really is: one big enough for
 	// any memory setting the tests use, so none is lowered unasked.
 	hostmem.Total = func() (uint64, error) { return 64 * hostmem.GiB, nil }

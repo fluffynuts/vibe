@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"vibe/internal/browser"
 	"vibe/internal/claudetheme"
 	"vibe/internal/cliargs"
 	"vibe/internal/companion"
@@ -542,7 +541,7 @@ func startCompanion(lay layout.Layout, args cliargs.Args, name string) (stop fun
 		return stop, false, cancel, nil
 	}
 	note("companion page: %s", srv.URL())
-	if mode == companionOpen && !browser.Open(srv.URL()) {
+	if mode == companionOpen && !openBrowser(srv.URL()) {
 		note("companion: no browser to open it in from here — open the URL above yourself")
 	}
 	return func() { srv.Close() }, true, srv.Cancel, authors

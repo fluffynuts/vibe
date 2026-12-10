@@ -33,8 +33,7 @@ func keyedTerminal(t *testing.T, keys string) *keyed {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { out.Close() })
-	k := &keyed{t: t}
-	k.Terminal = &Terminal{buf: []byte(keys), in: emptyFile(t), out: out}
+	k := &keyed{t: t, Terminal: Keyed(keys, emptyFile(t), out)}
 	k.enterRaw = func() (func(), error) {
 		k.entered++
 		return func() { k.freed++ }, nil

@@ -66,6 +66,15 @@ func newTerminal(in, out *os.File, closeFn func()) *Terminal {
 	return t
 }
 
+// Keyed is a Terminal for tests of code that asks its questions on one: it
+// reads keys, as typed, from keys, then from in (a file with nothing to read
+// ends the questions, as a terminal that has gone does), draws on out, and
+// has no raw mode to enter. Ctrl-C cancels a question rather than ending the
+// process.
+func Keyed(keys string, in, out *os.File) *Terminal {
+	return &Terminal{buf: []byte(keys), in: in, out: out, enterRaw: func() (func(), error) { return func() {}, nil }}
+}
+
 // OpenInput opens the same terminal as Open, for reading only — for a
 // line-at-a-time question that doesn't need raw mode.
 func OpenInput() (in *os.File, closeFn func(), ok bool) {
