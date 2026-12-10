@@ -22,6 +22,10 @@ type Terminal struct {
 	// next. A Terminal made by Open ends the process; one without (a test's)
 	// leaves Ctrl-C a cancel.
 	onInterrupt func()
+	// enterRaw, when set, stands in for putting a real terminal into raw
+	// mode, returning what puts it back: a test's Terminal reads its keys
+	// from a buffer and has no terminal to change.
+	enterRaw func() (leave func(), err error)
 }
 
 // exit ends the process; a variable for tests.
@@ -101,17 +105,29 @@ func (t *Terminal) ReadMasked() (line string, ok bool) {
 // makeRaw puts the terminal's input into raw mode, returning the function
 // that puts it back.
 func (t *Terminal) makeRaw() (restore func(), err error) {
+	enter := t.enterRaw
+	if enter == nil {
+		enter = t.ttyRaw
+	}
+	leave, err := enter()
+	if err != nil {
+		return nil, err
+	}
+	restore = func() {
+		leave()
+		t.restoreRaw = nil
+	}
+	t.restoreRaw = restore
+	return restore, nil
+}
+
+func (t *Terminal) ttyRaw() (leave func(), err error) {
 	fd := int(t.in.Fd())
 	state, err := term.MakeRaw(fd)
 	if err != nil {
 		return nil, err
 	}
-	restore = func() {
-		term.Restore(fd, state)
-		t.restoreRaw = nil
-	}
-	t.restoreRaw = restore
-	return restore, nil
+	return func() { term.Restore(fd, state) }, nil
 }
 
 // fill reads whatever is waiting on the terminal into t.buf. readChunk is 1
